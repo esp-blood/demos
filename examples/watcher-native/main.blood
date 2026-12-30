@@ -1,10 +1,14 @@
 namespace watcher_native
 
 extern service Board {
+    fn battery(polls: i32) -> i32 = "watcher_battery_status"
+    fn raw(polls: i32) -> i32 = "watcher_battery_raw"
+    fn hold(enable: i32, polls: i32) -> i32 = "watcher_battery_hold"
     fn reg(addr: i32, index: i32, polls: i32) -> i32 = "esp32s3_i2c0_read_reg"
     fn load(address: u32) -> u32 = "esp_blood_load32"
     fn touch_init(polls: i32) -> i32 = "watcher_touch_init"
     fn touch(polls: i32) -> i32 = "watcher_touch_read"
+    fn recover(polls: i32) -> i32 = "watcher_bus_recover"
     fn bus() -> i32 = "watcher_bus_init"
     fn button(polls: i32) -> i32 = "watcher_button"
     fn wheel() -> i32 = "watcher_wheel_init"
@@ -19,6 +23,7 @@ extern service Panel {
     fn attach(polls: i32) -> i32 = "watcher_panel_attach"
     fn count() -> i32 = "watcher_panel_init_count"
     fn send(index: i32, polls: i32) -> i32 = "watcher_panel_init_step"
+    fn rect(x: i32, y: i32, w: i32, h: i32, color: i32, polls: i32) -> i32 = "watcher_panel_rect"
     fn fill(x: i32, y: i32, w: i32, h: i32, color: i32, polls: i32) -> i32 = "watcher_panel_fill"
 }
 
@@ -68,7 +73,7 @@ priv fn wait_ms(ms: i32) -> bool needs { Clock } {
 
 // Seeed 8e37f7cc bsp_io_expander_init, bsp_lcd_pannel_init and
 // esp-blood docs/watcher-panel.md. The SDK only changes P1.1.
-priv fn display() -> i32 needs { Board, Panel, Clock, Console } {
+priv fn display(power: i32, held: bool) -> i32 needs { Board, Panel, Clock, Console } {
     if !checked(6, Board.backlight()) { return -6 }
     if !checked(7, Board.power(65535)) { return -7 }
     if !wait_ms(50) { return -8 }
@@ -88,6 +93,7 @@ priv fn display() -> i32 needs { Board, Panel, Clock, Console } {
     report(13, count)
     if !checked(14, draw_home()) { return -14 }
     if !checked(15, draw_level(50)) { return -15 }
+    if !checked(17, show_power(power, held)) { return -17 }
     if !checked(16, Board.level(50)) { return -16 }
     0
 }
@@ -97,7 +103,19 @@ priv fn duty() -> i32 needs { Board } {
     (Board.load(0x60019024u32) & 0x7ffffu32).to_i32()
 }
 
-priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock, Console } {
+priv fn show_power(power: i32, held: bool) -> i32 needs { Panel } {
+    let result = draw_power(power)
+    if result != 0 { return result }
+    // A white dot inside the battery means the system hold is enabled.
+    Panel.rect(214, 361, 4, 6, if held { 0xffff } else { 0 }, 65535)
+}
+
+priv fn interact(latch: i32, direction: i32, initial: i32, keep: bool, sound: bool, memory: i32) -> i32 needs { Board, Panel, Clock, Console, Speaker } {
+    let power = initial
+    let held = keep
+    let can_play = sound
+    let mem = memory
+    let seq = 0i32
     // Seeed 8e37f7cc bsp_touch_indev_init. The LCD is already powered.
     // Wake first, then give the controller time to start before polling.
     let enabled = checked(40, Board.touch_init(65535))
@@ -117,6 +135,8 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
     let missed: i32 = 0
     if Clock.capture(65535) != 0 { return -20 }
     let last_button = Clock.ticks()
+    let press_time = last_button
+    let toggled = false
     let last_update = last_button
     let last_poll = last_button
     let last_seen = last_button
@@ -161,6 +181,12 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
                     if point != last_point {
                         report(43, x)
                         report(44, y)
+                        // One chime per new contact on the drop, never on a slide.
+                        if can_play && last_point == 0 && x >= 162 && x < 250 && y >= 60 && y < 150 {
+                            let played = chime()
+                            report(46, played)
+                            if played != 0 { can_play = false }
+                        }
                         last_point = point
                     }
                     let slider = y >= 296 && y <= 350 && x >= 68 && x <= 343
@@ -189,6 +215,7 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
             let button = Board.button(65535)
             if button < 0 {
                 stable = 0
+                press_time = now
                 if !faulty { report(25, button) }
                 faulty = true
             } else {
@@ -202,8 +229,26 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
                 }
                 if stable == 3 && pressed != (button == 1) {
                     pressed = button == 1
-                    if pressed { target = 50 }
+                    if pressed {
+                        target = 50
+                        press_time = now
+                        toggled = false
+                    }
                     report(22, button)
+                }
+                // A sustained press toggles P1.2 once. Releasing it on
+                // battery alone can power off before the readback.
+                if pressed && button == 1 && stable == 3 && !toggled && since(now, press_time) >= 1000000u32 {
+                    let requested = if held { 0 } else { 1 }
+                    let result = Board.hold(requested, 65535)
+                    if result != 0 {
+                        report(47, result)
+                        break -47
+                    }
+                    toggled = true
+                    held = !held
+                    report(47, requested)
+                    if show_power(power, held) != 0 { break -17 }
                 }
             }
         }
@@ -228,21 +273,39 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
         }
         if since(now, heartbeat) >= 1000000u32 {
             heartbeat = now
+            let state = Board.battery(65535)
+            if state != power {
+                power = state
+                if show_power(state, held) != 0 { break -17 }
+            }
+            if faulty || state < 0 { report(39, Board.recover(65535)) }
+            if mem == 0 { mem = pages(false, seq) }
+            let guard = stack_guard(false)
             report(23, actual)
             report(30, latch)
             report(31, direction)
             report(33, duty())
+            report(34, seq)
+            report(35, power)
+            report(36, mem)
+            report(38, guard)
+            if guard != 0 { break -38 }
+            seq = ((seq & 65535) + 1) & 65535
             if missed != 0 { report(24, missed) }
         }
     }
 }
 
 @c_fn("blood_main", signal_safe: true)
-pub fn boot() -> i32 needs { Board, Panel, Clock, Console } {
+pub fn boot() -> i32 needs { Board, Panel, Clock, Console, Speaker, Ram } {
     // ROM handoff can consume the first few transmitted bytes.
-    for _ in 0..6 { report(0, 5202) }
+    for _ in 0..6 { report(0, 5301) }
     if !checked(1, Clock.start(80)) { return -1 }
-    if !checked(2, Board.bus()) { return -2 }
+    if !checked(38, stack_guard(true)) { return -38 }
+    let bus = Board.bus()
+    if !checked(2, bus) {
+        if bus != -8 || !checked(39, Board.recover(65535)) { return -2 }
+    }
     let button = Board.button(65535)
     report(3, button)
     if button < 0 { return -3 }
@@ -254,8 +317,23 @@ pub fn boot() -> i32 needs { Board, Panel, Clock, Console } {
     report(30, latch)
     report(31, direction)
     if latch < 0 || direction < 0 { return -5 }
-    let ready = display()
-    if ready != 0 { report(99, ready) } else { report(99, interact(latch, direction)) }
+    // Seeed 8e37f7cc system hold P1.2. An input with a high
+    // latch does not drive the hold signal. Preserve it until requested.
+    let held = (latch & 4) != 0 && (direction & 4) == 0
+    let raw = Board.raw(65535)
+    report(37, raw)
+    if raw == -9 { return -37 }
+    let power = Board.battery(65535)
+    report(35, power)
+    let mem = memory_init()
+    report(36, mem)
+    let ready = display(power, held)
+    if ready != 0 {
+        report(99, ready)
+    } else {
+        let sound = power >= 0 && checked(46, chime())
+        report(99, interact(latch, direction, power, held, sound, mem))
+    }
     -1
 }
 

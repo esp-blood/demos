@@ -1,0 +1,130 @@
+namespace watcher_native
+
+// Seeed 8e37f7cc BSP_AUDIO_I2S_* and SDK docs/watcher-mic.md.
+// Keep P1.4 low and reserve both internal buffers per scratch.ld.
+// Only level and DMA status are reported. Check all twelve results.
+
+
+extern service Probe {
+    fn bus() -> i32 = "watcher_bus_init"
+    fn read(addr: i32, index: i32, polls: i32) -> i32 = "esp32s3_i2c0_read_reg"
+    fn write(addr: i32, index: i32, value: i32, polls: i32) -> i32 = "esp32s3_i2c0_write_reg"
+    fn load(address: u32) -> u32 = "esp_blood_load32"
+    fn store(address: u32, value: u32) = "esp_blood_store32"
+    fn dma() -> i32 = "esp32s3_dma_enable"
+    fn start(polls: i32) -> i32 = "esp32s3_i2s_init"
+    fn output(pin: i32, initial: i32, od: i32, pull: i32) -> i32 = "esp32s3_gpio_claim_output"
+    fn route(mclk: i32, bclk: i32, ws: i32, dout: i32) -> i32 = "esp32s3_i2s_route"
+    fn level(src: u32, scratch: u32, polls: i32) -> i32 = "watcher_mic_level"
+}
+
+extern service Clock {
+    fn start(divider: i32) -> i32 = "esp32s3_timer_start"
+    fn capture(polls: i32) -> i32 = "esp32s3_timer_capture"
+    fn ticks() -> u32 = "esp32s3_timer_low"
+}
+
+extern service Console {
+    fn word(value: u32, count: i32, polls: i32) -> i32 = "esp_println_word"
+    fn decimal(value: i32, polls: i32) -> i32 = "esp_println_decimal"
+    fn end(polls: i32) -> i32 = "esp_println_end"
+}
+
+priv fn report(id: i32, value: i32) needs { Console } {
+    let _ = Console.word(0x20234257u32, 4, 65535)
+    let _ = Console.decimal(id, 65535)
+    let _ = Console.word(32u32, 1, 65535)
+    let _ = Console.decimal(value, 65535)
+    let _ = Console.end(65535)
+}
+
+priv fn checked(id: i32, status: i32) -> bool needs { Console } {
+    report(id, status)
+    status == 0
+}
+
+// S3 TRM v1.8, system clocks and timer groups. APB <= 80 MHz divided
+// by 80 gives at most one tick per microsecond. Use unsigned wrap.
+priv fn since(now: u32, then: u32) -> u32 {
+    std.u32.wrapping_sub(now, then)
+}
+
+priv fn wait_ms(ms: i32) -> bool needs { Clock } {
+    if ms < 0 || ms > 255 { return false }
+    if ms == 0 { return true }
+    if Clock.capture(65535) != 0 { return false }
+    let start = Clock.ticks()
+    let minimum = ms.to_u32() * 1000u32 + 1u32
+    for _ in 0..1000000 {
+        if Clock.capture(65535) != 0 { return false }
+        if since(Clock.ticks(), start) >= minimum { return true }
+    }
+    false
+}
+
+// Seeed 3ca69aef sheet 8, 8e37f7cc BSP. Do not enable the speaker.
+// Preload the PCA9535 P1.4 output latch before changing direction.
+priv fn quiet() -> i32 needs { Probe } {
+    let latch = Probe.read(0x21, 3, 65535)
+    let config = Probe.read(0x21, 7, 65535)
+    if latch < 0 || config < 0 { return -1 }
+    if Probe.write(0x21, 3, latch & 0xef, 65535) != 0 { return -2 }
+    if Probe.read(0x21, 3, 65535) != (latch & 0xef) { return -3 }
+    if Probe.write(0x21, 7, config & 0xef, 65535) != 0 { return -4 }
+    if Probe.read(0x21, 7, 65535) != (config & 0xef) { return -5 }
+    0
+}
+
+priv const TX: u32 = 0x3fcb0000u32
+priv const RX: u32 = 0x3fcb2000u32
+
+// No UART path for sample data. After DMA has parked check every byte
+// of transient storage for zero and report only a Boolean.
+priv fn scrubbed() -> i32 needs { Probe } {
+    let dirty = 0u32
+    for i in 0i32..1017i32 {
+        dirty = dirty | Probe.load(RX + (i.to_u32() << 2u32))
+    }
+    if dirty == 0 { 1 } else { 0 }
+}
+
+@c_fn("blood_main", signal_safe: true)
+pub fn boot() -> i32 needs { Probe, Console, Clock } {
+    for _ in 0..6 { report(0, 6601) }
+    if !checked(1, Clock.start(80)) || !checked(2, Probe.bus()) || !checked(3, quiet()) { return -1 }
+    if !checked(4, Probe.dma()) || !checked(5, Probe.start(65535)) { return -2 }
+    if !checked(6, Probe.output(16, 0, 0, 0)) { return -3 }
+    for pin in 10i32..13i32 {
+        if !checked(pin, Probe.output(pin, 0, 0, 0)) { return -4 }
+    }
+    if !checked(7, Probe.route(10, 11, 12, 16)) { return -5 }
+    for i in 0i32..1023i32 {
+        Probe.store(TX + (i.to_u32() << 2u32), 0u32)
+        Probe.store(RX + (i.to_u32() << 2u32), 0u32)
+    }
+    for i in 0i32..12i32 {
+        if !wait_ms(40) { return -6 }
+        report(60, i)
+        let value = Probe.level(TX, RX, 65535)
+        report(61, value)
+        if value == -5 { return -7 }
+        let clean = scrubbed()
+        report(62, clean)
+        // Descriptor metadata and peripheral status only.
+        report(63, ((Probe.load(RX + 4080u32) >> 12u32) & 0xfffu32).to_i32())
+        report(64, (Probe.load(0x6000f00cu32) & 15u32).to_i32())
+        report(65, (Probe.load(0x6003f008u32) & 1023u32).to_i32())
+        report(66, (Probe.load(0x6003f068u32) & 255u32).to_i32())
+        report(67, Probe.read(0x14, 0x16, 65535))
+        if value < 0 || clean != 1 { break }
+    }
+    report(68, Probe.output(10, 0, 0, 0))
+    report(99, 6601)
+    0
+}
+
+extern service Roots {
+    @c_symbol("blood_main") fn boot() -> std.ffi.CFn<fn() -> i32>
+}
+@export("watcher_anchor")
+pub fn anchor() -> u64 needs { Roots } { Roots.boot().raw() }

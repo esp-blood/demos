@@ -1,0 +1,56 @@
+namespace watcher_native
+extern service Memory {
+    fn probe(polls: i32) -> i32 = "esp32s3_psram_probe"
+    fn map(bytes: i32, polls: i32) -> i32 = "esp32s3_psram_map"
+    fn load(address: u32) -> u32 = "esp_blood_load32"
+    fn store(address: u32, value: u32) = "esp_blood_store32"
+}
+extern service Console {
+    fn word(value: u32, count: i32, polls: i32) -> i32 = "esp_println_word"
+    fn decimal(value: i32, polls: i32) -> i32 = "esp_println_decimal"
+    fn end(polls: i32) -> i32 = "esp_println_end"
+}
+priv fn report(id: i32, value: i32) needs { Console } {
+    let _ = Console.word(0x20234257u32,4,65535)
+    let _ = Console.decimal(id,65535)
+    let _ = Console.word(32u32,1,65535)
+    let _ = Console.decimal(value,65535)
+    let _ = Console.end(65535)
+}
+// Destructive diagnostic for the exclusive CPU0 mapping returned by
+// esp32s3_psram_map. Each full scan exceeds the 32 KiB cache by 256x.
+// Derive a unique pattern per word, then complement every bit and repeat.
+@c_fn("blood_main", signal_safe: true)
+pub fn boot() -> i32 needs { Memory, Console } {
+    for _ in 0..6 { report(0,5390) }
+    let size = Memory.probe(65535)
+    report(90,size)
+    if size != 8388608 { return -1 }
+    let base = Memory.map(size,65535)
+    report(91,base)
+    if base != 0x3c000000 { return -2 }
+    for phase in 0i32..4i32 {
+        let mask = if phase < 2 { 0xa55ac33cu32 } else { 0x5aa53cc3u32 }
+        for mib in 0i32..8i32 {
+            for i in 0u32..262144u32 {
+                let index = ((mib.to_u32() & 7u32) << 18u32) | i
+                let addr = base.to_u32() | (index << 2u32)
+                let value = mask ^ index ^ (index << 21u32)
+                if (phase & 1) == 0 {
+                    Memory.store(addr,value)
+                } else if Memory.load(addr) != value {
+                    report(96,(index << 2u32).to_i32())
+                    return -3
+                }
+            }
+            report(92 + phase,mib+1)
+        }
+    }
+    report(97,2097152)
+    0
+}
+extern service Roots {
+    @c_symbol("blood_main") fn boot() -> std.ffi.CFn<fn() -> i32>
+}
+@export("watcher_anchor")
+pub fn anchor() -> u64 needs { Roots } { Roots.boot().raw() }

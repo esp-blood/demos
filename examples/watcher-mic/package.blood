@@ -1,0 +1,26 @@
+Package {
+    name: "watcher_native"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "blood_main",
+            "watcher_anchor",
+            "esp32s3_dma_enable",
+            "esp32s3_gpio_claim_output",
+            "esp32s3_i2c0_read_reg",
+            "esp32s3_i2c0_write_reg",
+            "esp32s3_i2s_init",
+            "esp32s3_i2s_route",
+            "esp32s3_timer_capture",
+            "esp32s3_timer_low",
+            "esp32s3_timer_start",
+            "esp_blood_load32",
+            "esp_blood_store32",
+            "esp_println_decimal",
+            "esp_println_end",
+            "esp_println_word",
+            "watcher_bus_init",
+            "watcher_mic_level",
+        ]
+    }
+}

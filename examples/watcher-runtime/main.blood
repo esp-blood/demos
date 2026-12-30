@@ -1,0 +1,111 @@
+namespace watcher_runtime
+
+extern service Heap {
+    fn base() -> u32 = "esp_alloc_region"
+    fn init(base: u32, bytes: u32) -> i32 = "esp_alloc_init"
+    fn take(base: u32, bytes: u32, align: u32) -> u32 = "esp_alloc_take"
+    fn release(base: u32, ptr: u32) -> i32 = "esp_alloc_release"
+}
+
+extern service Tasks {
+    fn init(base: u32) -> i32 = "esp_rtos_init"
+    fn spawn(base: u32, id: i32) -> i32 = "esp_rtos_spawn"
+    fn dispatch(base: u32, now: u32) -> i32 = "esp_rtos_next"
+    fn pause(base: u32, id: i32) -> i32 = "esp_rtos_yield"
+    fn finish(base: u32, id: i32) -> i32 = "esp_rtos_exit"
+}
+
+extern service Ram {
+    fn load(address: u32) -> u32 = "esp_blood_load32"
+    fn store(address: u32, value: u32) = "esp_blood_store32"
+}
+
+extern service Console {
+    fn word(value: u32, count: i32, polls: i32) -> i32 = "esp_println_word"
+    fn decimal(value: i32, polls: i32) -> i32 = "esp_println_decimal"
+    fn end(polls: i32) -> i32 = "esp_println_end"
+}
+
+priv fn report(id: i32, value: i32) -> bool needs { Console } {
+    Console.word(0x20234257u32, 4, 65535) == 0 && Console.decimal(id, 65535) == 0
+        && Console.word(32u32, 1, 65535) == 0 && Console.decimal(value, 65535) == 0
+        && Console.end(65535) == 0
+}
+
+// Each task owns a 16-byte allocation. Check both guards and both words
+// against the dispatch sequence, including the task that did not run.
+priv fn seed(cell: u32, tag: u32) needs { Ram } {
+    Ram.store(cell, tag)
+    Ram.store(cell.wrapping_add(4u32), 0u32)
+    Ram.store(cell.wrapping_add(8u32), ~0u32)
+    Ram.store(cell.wrapping_add(12u32), ~tag)
+}
+
+priv fn valid(cell: u32, tag: u32, count: u32) -> bool needs { Ram } {
+    Ram.load(cell) == tag && Ram.load(cell.wrapping_add(12u32)) == ~tag
+        && Ram.load(cell.wrapping_add(4u32)) == count && Ram.load(cell.wrapping_add(8u32)) == ~count
+}
+
+priv fn step(cell: u32) needs { Ram } {
+    let count = Ram.load(cell.wrapping_add(4u32)).wrapping_add(1u32)
+    Ram.store(cell.wrapping_add(4u32), count)
+    Ram.store(cell.wrapping_add(8u32), ~count)
+}
+
+priv fn exercise() -> i32 needs { Heap, Tasks, Ram, Console } {
+    // SDK docs/esp-alloc.md and esp-alloc/region.S reserve 4096 aligned
+    // bytes. A 144-byte header + map leaves 3952 first-fit payload bytes.
+    let arena = Heap.base()
+    if Heap.init(arena, 4096u32) != 0 { return -1 }
+    let payload = arena.wrapping_add(144u32)
+    if Heap.take(arena, 3952u32, 16u32) != payload || Heap.release(arena, payload) != 0 { return -2 }
+    if !report(1, 3952) { return -3 }
+
+    let table = Heap.take(arena, 80u32, 16u32)
+    let one = Heap.take(arena, 16u32, 16u32)
+    let two = Heap.take(arena, 16u32, 16u32)
+    let reserve = Heap.take(arena, 3840u32, 16u32)
+    if table != payload || one != table.wrapping_add(80u32) || two != one.wrapping_add(16u32)
+        || reserve != two.wrapping_add(16u32) { return -4 }
+    if Heap.take(arena, 1u32, 16u32) != 0 { return -5 }
+    if !report(2, 0) { return -6 }
+
+    let a = 0x1144aa55u32
+    let b = 0x2288cc33u32
+    seed(one, a)
+    seed(two, b)
+    if Tasks.init(table) != 0 || Tasks.spawn(table, 1) != 0 || Tasks.spawn(table, 2) != 0 { return -7 }
+    for tick in 0u32..20000u32 {
+        let id = Tasks.dispatch(table, tick)
+        let expected = (tick & 1u32).to_i32() + 1
+        if id != expected { return -8 }
+        if id == 1 { step(one) } else { step(two) }
+        let done = if tick < 19998u32 { Tasks.pause(table, id) } else { Tasks.finish(table, id) }
+        if done != 0 { return -9 }
+        let total = tick.wrapping_add(1u32)
+        if !valid(one, a, total.wrapping_add(1u32) >> 1u32) || !valid(two, b, total >> 1u32) { return -10 }
+    }
+    if Tasks.dispatch(table, 20000u32) != 0 { return -11 }
+    let first = (Ram.load(one.wrapping_add(4u32)) & 65535u32).to_i32()
+    let second = (Ram.load(two.wrapping_add(4u32)) & 65535u32).to_i32()
+    if !report(3, first) || !report(4, second) || !report(5, first + second) { return -12 }
+    if Heap.release(arena, reserve) != 0 || Heap.release(arena, two) != 0
+        || Heap.release(arena, one) != 0 || Heap.release(arena, table) != 0 { return -13 }
+    if Heap.take(arena, 3952u32, 16u32) != payload || Heap.release(arena, payload) != 0 { return -14 }
+    if !report(6, 3952) { return -15 }
+    0
+}
+
+@c_fn("blood_main", signal_safe: true)
+pub fn boot() -> i32 needs { Heap, Tasks, Ram, Console } {
+    for _ in 0..6 { if !report(0, 6301) { return -16 } }
+    let result = exercise()
+    if !report(99, result) { return -17 }
+    result
+}
+
+extern service Roots {
+    @c_symbol("blood_main") fn boot() -> std.ffi.CFn<fn() -> i32>
+}
+@export("watcher_runtime_anchor")
+pub fn anchor() -> u64 needs { Roots } { Roots.boot().raw() }

@@ -1,0 +1,45 @@
+namespace watcher_native
+
+extern service Ram {
+    fn probe(polls: i32) -> i32 = "esp32s3_psram_probe"
+    fn map(bytes: i32, polls: i32) -> i32 = "esp32s3_psram_map"
+}
+
+// esp-rt/esp32s3/ram.ld reserves a 16 KiB downward-growing CPU0 stack.
+// The linker checks these addresses. Mark the bottom half at entry.
+// A changed word detects a write, not the exact deepest stack pointer.
+priv fn stack_guard(seed: bool) -> i32 needs { Board, Speaker } {
+    for i in 0u32..2048u32 {
+        let at = 0x3fcc4000u32 | (i << 2u32)
+        let expected = 0xc35aa53cu32 ^ at
+        if seed { Speaker.store(at, expected) }
+        if Board.load(at) != expected { return -1 }
+    }
+    0
+}
+
+// The SDK's map owns 128 x 64 KiB at 0x3c000000. Use one word per page
+// to retain a sequence number across heartbeats. Never retry a failed
+// cache setup or mix SPI1 transfers with reads from the mapped window.
+priv fn pages(seed: bool, sequence: i32) -> i32 needs { Board, Speaker } {
+    let generation = sequence.to_u32() & 65535u32
+    for i in 0u32..128u32 {
+        let at = 0x3c000100u32 | (i << 16u32)
+        let tag = at ^ 0xc35aa53cu32
+        if !seed && Board.load(at) != (tag ^ generation) { return -1 }
+        let next = if seed { 0u32 } else { (generation + 1u32) & 65535u32 }
+        Speaker.store(at, tag ^ next)
+        if Board.load(at) != (tag ^ next) { return -2 }
+    }
+    0
+}
+
+priv fn memory_init() -> i32 needs { Board, Speaker, Ram, Console } {
+    let bytes = Ram.probe(65535)
+    report(50, bytes)
+    if bytes != 8388608 { return -50 }
+    let base = Ram.map(bytes, 65535)
+    report(51, base)
+    if base != 0x3c000000 { return -51 }
+    pages(true, 0)
+}

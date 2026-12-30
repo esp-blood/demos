@@ -1,0 +1,17 @@
+Package {
+    name: "watcher_native"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "blood_main",
+            "watcher_anchor",
+            "esp32s3_psram_map",
+            "esp32s3_psram_probe",
+            "esp_blood_load32",
+            "esp_blood_store32",
+            "esp_println_decimal",
+            "esp_println_end",
+            "esp_println_word",
+        ]
+    }
+}

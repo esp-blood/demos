@@ -1,8 +1,7 @@
 namespace watcher_native
 
-// The panel is 412 square and accepts 32 RGB565 pixels per window.
-// See the Watcher BSP panel.blood panel_draw and panel_fill contracts.
-// A 4 x 8 tile is one window. Bit zero of each glyph row is on the left.
+// Watcher BSP panel.blood defines a 412 x 412 RGB565 canvas. Each
+// artwork tile spans 4 x 8 pixels. Bit zero is the leftmost column.
 priv fn ui_glyph(letter: i32, row: i32) -> i32 {
     let edge = row == 0 || row == 6
     let corner = row == 1 || row == 5
@@ -49,11 +48,24 @@ priv fn ui_tile(x: i32, y: i32) -> i32 {
 }
 
 priv fn draw_home() -> i32 needs { Panel } {
-    for y in 0i32..52i32 {
-        let height = if y == 51 { 4 } else { 8 }
-        for x in 0i32..103i32 {
-            let status = Panel.fill(x * 4, y * 8, 4, height, ui_tile(x, y), 65535)
-            if status != 0 { return status }
+    let clear = Panel.rect(0, 0, 412, 412, 0, 65535)
+    if clear != 0 { return clear }
+    // Run-length encode the same tiles that restore a touch marker.
+    // Column 83 is always black and flushes the last run.
+    for y in 5i32..36i32 {
+        let start: i32 = 20
+        let color: i32 = 0
+        for x in 20i32..84i32 {
+            let next = ui_tile(x, y)
+            if next == color { continue }
+            if color != 0 {
+                // Keep the loop-carried tile index bounded for bare Xtensa.
+                let left = start & 127
+                let result = Panel.rect(left * 4, y * 8, (x - left) * 4, 8, color, 65535)
+                if result != 0 { return result }
+            }
+            start = x
+            color = next
         }
     }
     0
@@ -63,17 +75,54 @@ priv fn draw_home() -> i32 needs { Panel } {
 // Repaint both sides so a dimming update cannot leave stale bright pixels.
 priv fn draw_level(percent: i32) -> i32 needs { Panel } {
     if percent < 0 || percent > 100 { return -1 }
-    for half in 0i32..40i32 {
-        let x = 68 + half * 5 + (half / 2) * 4
-        let left = percent * 2 - half * 5
-        let lit = if left < 0 { 0 } else if left > 5 { 5 } else { left }
+    for segment in 0i32..20i32 {
+        let x = 68 + segment * 14
+        let left = percent * 2 - segment * 10
+        let lit = if left < 0 { 0 } else if left > 10 { 10 } else { left }
         if lit > 0 {
-            let bright = Panel.fill(x, 320, lit, 6, 0xf92a, 65535)
+            let bright = Panel.rect(x, 320, lit, 6, 0xf92a, 65535)
             if bright != 0 { return bright }
         }
-        if lit < 5 {
-            let dim = Panel.fill(x + lit, 320, 5 - lit, 6, 0x3187, 65535)
+        if lit < 10 {
+            let dim = Panel.rect(x + lit, 320, 10 - lit, 6, 0x3187, 65535)
             if dim != 0 { return dim }
+        }
+    }
+    0
+}
+
+// watcher_battery_status exposes VBUS, CHRG and DONE in the low three
+// bits. Ignore the fourth input. The outline never implies a percentage.
+priv fn draw_power(state: i32) -> i32 needs { Panel } {
+    let flags = if state < 0 { -1 } else { state & 7 }
+    let offline = flags >= 0 && (flags & 1) == 0
+    let color = if flags < 0 || offline { 0x9cd3 } else if flags == 3 {
+        0xfde0
+    } else if flags == 5 { 0x07ed } else { 0x07ff }
+    let body = Panel.rect(186, 354, 36, 20, color, 65535)
+    if body != 0 { return body }
+    let cap = Panel.rect(222, 360, 4, 8, color, 65535)
+    if cap != 0 { return cap }
+    let inside = Panel.rect(188, 356, 32, 16, 0, 65535)
+    if inside != 0 { return inside }
+    // Seven rows at 2x scale. Minus, plug, bolt, check or question mark.
+    let glyph = if offline {
+        b"\x00\x00\x00\x3e\x00\x00\x00"
+    } else if flags == 1 {
+        b"\x14\x14\x3e\x3e\x1c\x08\x08"
+    } else if flags == 3 {
+        b"\x10\x18\x0c\x3e\x18\x0c\x04"
+    } else if flags == 5 {
+        b"\x00\x40\x60\x31\x1b\x0e\x04"
+    } else {
+        b"\x1c\x22\x20\x10\x08\x00\x08"
+    }
+    for y in 0i32..7i32 {
+        let row = glyph[y.to_u64()].to_i32()
+        for x in 0i32..7i32 {
+            if ((row >> x) & 1) == 0 { continue }
+            let pixel = Panel.rect(197 + x * 2, 357 + y * 2, 2, 2, color, 65535)
+            if pixel != 0 { return pixel }
         }
     }
     0
@@ -92,6 +141,8 @@ priv fn marker(point: i32, show: bool) -> i32 needs { Panel } {
             let x = cx + col - 2
             let y = cy + row - 1
             if x < 0 || x >= 103 || y < 0 || y >= 52 || y == 40 { continue }
+            // Reserve whole tiles for the independently updated power icon.
+            if x >= 46 && x <= 56 && y >= 44 && y <= 46 { continue }
             let color = if show { 0x07ff } else { ui_tile(x, y) }
             let height = if y == 51 { 4 } else { 8 }
             let result = Panel.fill(x * 4, y * 8, 4, height, color, 65535)

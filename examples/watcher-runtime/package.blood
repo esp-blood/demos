@@ -1,0 +1,24 @@
+Package {
+    name: "watcher_runtime"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "blood_main",
+            "watcher_runtime_anchor",
+            "esp_alloc_init",
+            "esp_alloc_region",
+            "esp_alloc_release",
+            "esp_alloc_take",
+            "esp_blood_load32",
+            "esp_blood_store32",
+            "esp_println_decimal",
+            "esp_println_end",
+            "esp_println_word",
+            "esp_rtos_exit",
+            "esp_rtos_init",
+            "esp_rtos_next",
+            "esp_rtos_spawn",
+            "esp_rtos_yield",
+        ]
+    }
+}
