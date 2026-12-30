@@ -8,8 +8,8 @@ from 2026-12-30. The board revision is unknown. Follow the
 
 | Input | Verified value |
 | --- | --- |
-| [Demo](https://github.com/esp-blood/demos/commit/8c720b63ae69f16e405fc098ba909065bd73fee4) | `8c720b63ae69f16e405fc098ba909065bd73fee4` |
-| [SDK](../sdk.rev) | `27f21a80fb534d83f58b50a0ecbb6b1a64a0c418` |
+| [Demo](https://github.com/esp-blood/demos/commit/2fb28a817d1f7d9483075206f40ba2e7e3d3093c) | `2fb28a817d1f7d9483075206f40ba2e7e3d3093c` |
+| [SDK](../sdk.rev) | `ece3566ea3cb1b68927d1d1f44149b4060d59ff8` |
 | [Hardware reference](architecture.md#source-boundaries) | `e9305c779f520c05e86f51ff16dcbaf0073dd83d`, eight files staged from Git |
 | Blood | Host 0.0.27 `fcb6d629`, target fork `8521d2dbd97fa33a1e9e7880b8ab32edcc11819b` reporting 0.0.25 |
 | ESP-IDF | 6.0.2 `7101770dc6db2667b3c477cc31365dd1acd6db4e` with picolibc |
@@ -19,34 +19,48 @@ from 2026-12-30. The board revision is unknown. Follow the
 
 ## Checks
 
-The [three build modes](build.md) ran from two fresh Git clones with a
-shared toolchain cache. The baseline used an unavailable SDK path to check
-its independence. The Blood build read the SDK pin. Its static library and
-header matched the pre-split build byte for byte.
+The [three build modes](build.md) ran from a clean export of the staged
+demo inputs and a fresh clone of the pinned SDK with a shared toolchain
+cache. The export matched the committed sources. The C reference built
+with an unavailable SDK path. The Blood build read the SDK pin.
 
-- Host check and lint passed. Three Blood tests ran successfully. Each
-  implementation handled 101 levels × 205 signed counts × two reset states ×
-  two write outcomes. All 82,820 calls made the expected single callback.
-  Separate state tests passed for startup, release, held presses, and write failures.
-- The SDK configurations matched byte for byte. Both images and bootloaders
-  reported ESP32-S3 chip ID 9, a valid checksum, and a valid validation hash.
-  The application images matched their ELF digests. IDF verified the partition
-  table for the 32 MB flash profile. The single 1 MiB factory application starts
-  at `0x10000`. There is no OTA slot. Existing device partitions are unknown.
-- The standalone [verification tests](../tests/tools/verify-watcher.sh) accepted
-  both expected variants and rejected six invalid combinations. The cases
-  include replacing only the application image with the valid C image while
-  retaining the Blood ELF.
+- Check, lint and six Blood tests passed. The same host harness ran against
+  the independent C reference and the linked Blood library. The scripted
+  services checked initialization, rendering, 40 ms wait requests, press
+  edges, missed reads, failed writes, recovery, and a final level of zero.
+  Each implementation handled 101 levels × 205 signed counts × two reset
+  states × two write outcomes. All 82,820 direct calls made one write each.
+- A separate native macOS run with the 0.0.25 compiler fork passed the six
+  Blood tests and the same host harness. A disposable 0.0.27 host simulation
+  also exercised 60,000 input samples with deterministic seed 42. Neither
+  run executes Xtensa instructions.
+- Both firmware builds used matching SDK configurations and partition
+  tables. Both applications and bootloaders reported ESP32-S3 chip ID 9,
+  valid checksums, and valid image hashes. Each application contained its
+  actual ELF digest. IDF verified the table for the 32 MB profile. The
+  single 1 MiB factory application starts at `0x10000`. The build has no OTA
+  slot. Existing device partitions are unknown.
+- The [verification suite](../tests/tools/verify-watcher.sh) accepted both
+  expected builds and rejected ten invalid inputs. The cases include a
+  missing entry symbol, a C reference object in the Blood component,
+  mismatched map evidence, and a valid image from the wrong build.
+  The two retained copies also passed the individual verifier.
 
 | Measurement | C baseline | Blood demo |
 | --- | ---: | ---: |
-| Application bytes | 259,536 | 264,416 |
+| Application bytes | 259,616 | 264,576 |
 | Aligned static TLS bytes per task | 16 | 4,480 |
-| Global `watcher_step` | absent | `0x42013be8` |
-| Backlight callback | `0x42009830` | `0x42009870` |
+| `watcher_run` address | `0x4200ac8c` | `0x42013d14` |
+| Entry origin in map | `baseline.c.obj` | `libwatcher.a` |
+| Backlight callback | `0x42009818` | `0x42009880` |
 
-The application size difference is 4,880 bytes. The
-[IDF Xtensa port](https://github.com/espressif/esp-idf/blob/7101770dc6db2667b3c477cc31365dd1acd6db4e/components/freertos/FreeRTOS-Kernel/portable/xtensa/port.c#L245-L260)
+The Blood application occupies 4,960 more bytes in this pair. Both builds
+use the same board port. The C comparison object is absent from the Blood
+component. Neither final ELF retained the host-only `watcher_step` export.
+The linker warned that libgcc's `_ashrdi3.o` lacks `.note.GNU-stack` in
+the Blood build. Review the actual stack permissions before release.
+
+The [IDF Xtensa port](https://github.com/espressif/esp-idf/blob/7101770dc6db2667b3c477cc31365dd1acd6db4e/components/freertos/FreeRTOS-Kernel/portable/xtensa/port.c#L245-L260)
 rounds the combined TLS area to 16 bytes per task. The Blood build fits the
 5,120-byte reservation. Live stack margins and heap use remain unknown.
 The target archive omits the host trap query named in its generated header.
@@ -55,8 +69,8 @@ Verify target traps separately on a device.
 ## Application SHA-256
 
 ```text
-d62b330881978bf4d380a8a564a57f349b04527e20b4828c67788023cb9641a1  baseline/watcher.bin
-df1baa9636342434fb3b25787cdcaff74ee938867c6994f753a2edbe3a4d45f5  blood/watcher.bin
+66a4da13db797d6effe13be90214f3cd144dbe2c565713a56c92ce595a160f1b  baseline/build/watcher.bin
+d4e3c519c83e0f125f862414a294c2639bf0ddf652be81c462aecf002c0b2d5e  blood/build/watcher.bin
 ```
 
 Build timestamps and ELF digests can change on a rebuild. These hashes identify

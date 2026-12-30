@@ -1,3 +1,5 @@
 ts	phase	decision	why	evidence	result
 2026-12-30T09:28:13Z	boundary	Pin an SDK commit for Blood variants	Reproduce a demo independently of SDK working tree edits	sdk.rev	Two clean clones passed
 2026-12-30T09:28:13Z	verification	Check the ELF digest in each application	Individually valid images can belong to another firmware build	tests/tools/verify-watcher.sh	Both positive and all six rejection cases passed
+2026-12-30T09:44:52Z	application	Move startup, rendering, input and controller state into Blood	Make the complete application testable against one hardware service contract	examples/watcher/blood/app.blood	Host lifecycle checks passed with both compilers
+2026-12-30T09:44:52Z	verification	Resolve watcher_run in the ELF and map and inspect the component archive	Both variants export the same entry name	tests/tools/verify-watcher.sh	Two builds passed and ten invalid variants were rejected
