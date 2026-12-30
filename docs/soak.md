@@ -1,8 +1,9 @@
 # Check a Watcher UART soak
 
 Use the [native application](../examples/watcher-native/main.blood) with its
-matching [firmware and board record](native.md). This Python 3.12 check reads
-a local file. It never opens a serial port.
+matching [firmware and board record](native.md). Both Python 3.12 tools run
+without serial libraries. The recorder reads standard input on POSIX hosts.
+The checker reads a local file. Neither tool opens or resets a serial port.
 
 ## Record one run
 
@@ -24,6 +25,30 @@ a local file. It never opens a serial port.
    between the first and last `WB# 23` must reach 86,400 seconds on both
    clocks. Keep the file digest and start and end times with the board record.
 
+### Capture a live feed
+
+Use an existing trusted passive monitor configured for raw 115200 8N1.
+It must forward every byte immediately, preserve CRLF, and close the feed
+on disconnect. Disable timestamp prefixes, line editing, buffering and
+automatic reconnects. Start after startup at a record boundary. Set
+`TRACE` to a new private file path outside the checkout. Pipe the live
+monitor's output to this [recorder](../tools/record-watcher-soak.py)
+on standard input.
+
+```bash
+python3 tools/record-watcher-soak.py "$TRACE"
+```
+
+The recorder creates a file with mode 0600 and refuses to overwrite it.
+It waits up to ten seconds for the first heartbeat. It timestamps each
+read on receipt and checks the records as they arrive. A silent source
+times out 6.5 seconds after the last group started. The six-second
+heartbeat limit below still applies. Early EOF, failed checks or an
+interrupted run invalidate the capture. Require successful completion
+and keep the printed SHA-256 with the result. A recorded feed can be
+replayed at real speed, so the digest and timestamps alone cannot
+establish live board behavior.
+
 ## Check the file
 
 Set `TRACE` to the capture path. Run the checker from the demo checkout.
@@ -32,9 +57,15 @@ Set `TRACE` to the capture path. Run the checker from the demo checkout.
 python3 tools/check-watcher-soak.py "$TRACE"
 ```
 
-For a short rehearsal, add `--seconds 60`. A duration below one day yields a
-provisional result. Run `python3 tests/tools/check-watcher-soak.py` to test
-the checker with synthetic traces. Synthetic data provides no board evidence.
+For a short rehearsal, add `--seconds 60` to both commands. A duration
+below one day yields a provisional result. Exercise the recorder and
+checker offline with the following synthetic tests. These tests provide
+no board evidence.
+
+```bash
+python3 tests/tools/record-watcher-soak.py
+python3 tests/tools/check-watcher-soak.py
+```
 
 ## Interpret the result
 
