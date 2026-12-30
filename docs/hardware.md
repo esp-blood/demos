@@ -1,6 +1,7 @@
 # Watcher hardware test procedure
 
-No hardware result is recorded here. Use a new observation record for each
+Use the [native procedure](native.md) for the single-stage ROM image.
+This page covers the ESP-IDF comparison builds. Use a new observation record for each
 image and board revision. Keep raw serial output and device identifiers private.
 
 ## Before connecting

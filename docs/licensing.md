@@ -23,6 +23,10 @@ Both installed packages contain an Apache-2.0 `license.txt` with SHA-256
 The Watcher sources retain their upstream notices in the external checkout.
 Check runtime objects and all remaining dependencies before distribution.
 
+The [native build](native.md) stages a table from the exact Espressif panel
+source. Review the embedded data, credits and changes before redistribution.
+The repository excludes vendor source, generated tables and firmware images.
+
 ## Before a public license change
 
 1. Map each distributed file to its origin, version, hash, copyright holders,

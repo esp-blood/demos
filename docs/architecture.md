@@ -5,7 +5,14 @@ The first integration unit is a local feedback loop on SenseCAP Watcher.
 Turning the wheel changes the backlight. Pressing it restores a known level.
 The test needs no network, account, camera, or vendor cloud service.
 
-## Execution model
+## Native execution model
+
+The [native demo](native.md) links esp-rt, esp-println, the Watcher BSP and
+the ESP32-S3 HAL. The ROM loads two internal RAM segments and transfers control
+to `_start`. It calls `blood_main` once. One polling loop owns both I²C buses,
+SPI3, GPIO, LEDC and the timer. No scheduler or C application is linked.
+
+## ESP-IDF comparison model
 
 ```mermaid
 flowchart TD
@@ -62,7 +69,7 @@ chip alone cannot identify a board.
 
 ## Language boundary
 
-The current application uses the [ESP-IDF approach](https://github.com/esp-rs/esp-idf)
+The comparison application uses the [ESP-IDF approach](https://github.com/esp-rs/esp-idf)
 to reuse the vendor SDK. In the esp-rs reference, the
 [build stub](https://github.com/esp-rs/esp-idf/blob/ad05da4c3ee9526c075ede17337db33d9a516bdc/esp-idf-sys/resources/cmake_project/main/main.c)
 is empty, while the [application loop](https://github.com/esp-rs/esp-idf/blob/ad05da4c3ee9526c075ede17337db33d9a516bdc/examples/src/bin/blinky.rs)
@@ -83,6 +90,6 @@ must attribute `watcher_run` to the selected implementation. The host also
 tests the exported `watcher_step` directly. The target linker may discard
 that unused export.
 
-The experimental native GPIO driver is a separate SDK test. Watcher uses
-an I²C expander for its button. Direct writes to ESP32-S3 GPIO registers
+Both paths use
+an I²C expander for the button. Direct writes to ESP32-S3 GPIO registers
 cannot replace that protocol. Keep the board peripherals under BSP control.

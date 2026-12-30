@@ -1,5 +1,8 @@
 # Build and verify the Watcher demo
 
+For the standalone Flash image and touch tests, start with the [native guide](native.md).
+The sections below reproduce the ESP-IDF comparison builds.
+
 ## Host test
 
 Use Bash on Apple Silicon macOS. Clone the SDK and demos side by side as

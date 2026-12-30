@@ -1,6 +1,7 @@
 # SenseCAP Watcher verification
 
-**No board has been written or tested.** This is a host and image record
+**ESP-IDF comparison builds only.** See the [native bench record](native.md#bench-record)
+for hardware results. This is a historical host and image record
 from 2026-12-30. The board revision is unknown. Follow the
 [hardware procedure](hardware.md) before qualifying this demo.
 
@@ -9,7 +10,7 @@ from 2026-12-30. The board revision is unknown. Follow the
 | Input | Verified value |
 | --- | --- |
 | [Demo](https://github.com/esp-blood/demos/commit/2fb28a817d1f7d9483075206f40ba2e7e3d3093c) | `2fb28a817d1f7d9483075206f40ba2e7e3d3093c` |
-| [SDK](../sdk.rev) | `ece3566ea3cb1b68927d1d1f44149b4060d59ff8` |
+| [SDK](https://github.com/esp-blood/esp-blood/commit/ece3566ea3cb1b68927d1d1f44149b4060d59ff8) | `ece3566ea3cb1b68927d1d1f44149b4060d59ff8` |
 | [Hardware reference](architecture.md#source-boundaries) | `e9305c779f520c05e86f51ff16dcbaf0073dd83d`, eight files staged from Git |
 | Blood | Host 0.0.27 `fcb6d629`, target fork `8521d2dbd97fa33a1e9e7880b8ab32edcc11819b` reporting 0.0.25 |
 | ESP-IDF | 6.0.2 `7101770dc6db2667b3c477cc31365dd1acd6db4e` with picolibc |
