@@ -98,13 +98,20 @@ verified the records in order.
 The three diagnostic ELF hashes matched the earlier
 [memory, microphone and scheduler record](#memory-microphone-and-scheduler).
 The tool migration did not change their device behavior in these runs.
-The test observed serial output. It did not repeat the earlier operator
-checks for brightness, touch tracking, audible output or power removal.
 
 A final read at 460,800 baud reported a serial framing error. The retry
 at 115,200 baud returned all 29,888 bytes and matched the original read
 and the fresh build. After reset the unit booted from flash again and
 reported three consecutive heartbeats at 50% brightness.
+
+## Operator check after the tool migration
+
+On the same standard Watcher the operator confirmed the display was
+normal, tapping the drop played two notes, dragging the slider and turning
+the wheel each adjusted brightness, and a short press restored 50%.
+The reset capture established startup and idle heartbeats. It did not
+cover the full interaction sequence. These observations come from the
+operator. No power removal or battery shutdown was repeated in this run.
 
 ## On the board
 
