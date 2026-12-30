@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-12-30T09:28:13Z	boundary	Pin an SDK commit for Blood variants	Reproduce a demo independently of SDK working tree edits	sdk.rev	Two clean clones passed
+2026-12-30T09:28:13Z	verification	Check the ELF digest in each application	Individually valid images can belong to another firmware build	tests/tools/verify-watcher.sh	Both positive and all six rejection cases passed
