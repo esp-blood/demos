@@ -108,11 +108,15 @@ and failed draws. The speed ratios apply to these drawing calls only.
 Display refresh rate, end-to-end touch latency and frame tearing remain
 unmeasured.
 
-## Release decision
+## Source preview assessment
 
 Keep both repositories private. A [continuous UART run](soak.md) started
 at 13:19:23 UTC after the independent CPU0 test and a return to Flash.
-A short rehearsal passed. The full run needs its own completed record.
+At 13:29:13 UTC the operator ended the run intentionally. A check just
+before the stop covered 148 complete heartbeats spanning 587.986 seconds.
+The maximum gap was 4.004 seconds. The recorder marked the interrupted
+trace invalid for a full day. No long-duration result is claimed or
+required for this source preview.
 Each heartbeat verifies one word in each of 128 pages and a sentinel in
 the lower 8 KiB of the stack. A successful run alone cannot establish
 the exact high-water mark or exclude gradual memory loss elsewhere.
@@ -121,12 +125,25 @@ Fresh [comparison builds](verification.md#control-rebuild-for-the-native-watcher
 were verified offline and kept off the board. Host and emulated checks
 covered the HAL, register definitions, fault paths, Watcher BSP with and
 without the panel, and the runtime. The capture tools also rejected
-synthetic gaps, restarts and truncated records. The live run uses a
+synthetic gaps, restarts and truncated records. The short run used a
 private read-only monitor with the same offline validation rules.
 
-The [release criteria](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/roadmap.md#private-release-criteria)
-still require a known hardware revision, 100 verified cold starts,
-24-hour stability, task and peripheral stress, live stack margins,
-a matched physical C comparison and recovery evidence. Finish
-[attribution and contributor review](licensing.md) and obtain explicit
-owner approval before any public release.
+A source-only experimental preview can target ESP32-S3 CPU0 and this
+one Watcher configuration. Publish no binaries or vendor initialization
+tables in that scope. Label the board revision unknown and the toolchain
+experimental. The physical boot profile replaces the bootloader and has
+no OTA or vendor rollback test.
+
+Anonymous requests reached the pinned compiler fork, Blood seed and host
+releases, LLVM, GCC, QEMU and the comparison board manifest. A fresh
+download of the SPD2010 input matched the hash above. The clean local
+rebuild reused installed tools. A complete first-time setup on a second
+machine remains unverified.
+
+Before changing visibility, finish [source attribution and contributor
+review](licensing.md), confirm asset rights, apply the approved public
+license to eligible files, and obtain explicit owner approval. The
+[hardware qualification targets](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/roadmap.md#private-release-criteria)
+are separate. Do not claim revision-specific reliability, 100 cold starts,
+24-hour stability, task isolation, matched C latency or verified vendor
+recovery on the basis of these tests.
