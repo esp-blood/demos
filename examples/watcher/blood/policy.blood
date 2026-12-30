@@ -1,0 +1,23 @@
+namespace watcher
+
+extern service Backlight {
+    fn write(percent: i32) -> i32 = "esp_blood_set_brightness"
+}
+
+// CodeCraft e9305c7, sensecap-watcher/targets/bsp/include/bsp_display.h
+// accepts a percentage in the inclusive range 0..100.
+fn requested(current: i32, counts: i32, reset: bool) -> i32 {
+    if reset {
+        50
+    } else {
+        let level = std.num.clamp(current, 0, 100)
+        let delta = std.num.clamp(counts, -100, 100)
+        std.num.clamp(level + delta, 0, 100)
+    }
+}
+
+@export("watcher_step")
+pub fn step(current: i32, counts: i32, reset: i32) -> i32 needs { Backlight } {
+    let next = requested(current, counts, reset != 0)
+    if Backlight.write(next) == 0 { next } else { -1 }
+}

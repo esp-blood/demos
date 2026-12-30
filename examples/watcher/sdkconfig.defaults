@@ -1,0 +1,10 @@
+# ESP-IDF v6.0.2 components/freertos/FreeRTOS-Kernel/portable/xtensa/port.c
+# allocates the aligned TLS image on every task stack. Reserve 5120 bytes
+# per task for the linked image, including the Blood runtime. Apply the same
+# stack settings to the C baseline. Check actual margins on the device.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=7168
+CONFIG_ESP_IPC_TASK_STACK_SIZE=7168
+CONFIG_ESP_TIMER_TASK_STACK_SIZE=9216
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=8192
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=8192

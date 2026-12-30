@@ -1,0 +1,19 @@
+namespace watcher
+
+test "one percentage point per signed raw count" {
+    assert requested(81, -3, false) == 78
+    assert requested(39, 4, false) == 43
+    assert requested(8, 0, false) == 8
+}
+
+test "a press overrides simultaneous wheel movement" {
+    assert requested(78, -12, true) == 50
+    assert requested(0, 0, true) == 50
+}
+
+test "saturate before signed arithmetic can overflow" {
+    assert requested(93, 20, false) == 100
+    assert requested(6, -7, false) == 0
+    assert requested(1, 2147483647, false) == 100
+    assert requested(99, -2147483648, false) == 0
+}

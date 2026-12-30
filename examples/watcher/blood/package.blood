@@ -1,0 +1,5 @@
+Package {
+    name: "watcher"
+    caps: []
+    ffi: Ffi { symbols: ["watcher_step", "esp_blood_set_brightness"] }
+}
