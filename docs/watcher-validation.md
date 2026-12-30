@@ -1,16 +1,20 @@
 # Native Watcher hardware record
 
-**Private preview, 2026-12-30 UTC.** One standard SenseCAP Watcher
+**Historical bench record, 2026-12-30 UTC.** One standard SenseCAP Watcher
 with unknown PCB revision. The unit identified as ESP32-S3 QFN56 v0.2,
 40 MHz crystal, 32 MiB flash and embedded AP_3v3 octal memory.
 This record covers the direct ROM boot profile on that unit. Other
 revisions and the Watcher Plus remain unverified.
 
+The tested SDK still contained the BSP. The [current native build](native.md#build)
+uses separate SDK and BSP pins. Moving the drivers does not constitute a
+new hardware test.
+
 ## Reproduce the image
 
 Use [demo f217f0c](https://github.com/esp-blood/demos/commit/f217f0c7c91e8fa35e00d805b30bbd948f0f10a2)
 with its [SDK pin](https://github.com/esp-blood/esp-blood/commit/02b4f2a59220a134e028561462a388cb69b817db)
-and the [standalone build instructions](native.md#build).
+and the [archived build instructions](https://github.com/esp-blood/demos/blob/3d6bbf34eb03aa5d06311b11f387ee7437bec96d/docs/native.md#build).
 The tested host was Apple Silicon macOS with Python 3.12.11, Blood 0.0.27
 on the host, the experimental 0.0.25 target compiler, Espressif LLVM 20.1.1,
 Xtensa GCC 15.2.0 and esptool 5.7.0. A fresh clone of each repository in a
@@ -31,6 +35,17 @@ the [internal DMA region and 16 KiB stack](../examples/watcher-native/scratch.ld
 separately. The image bypasses the partition table and replaces the previous
 bootloader. See [recovery limits](native.md#image-and-recovery) before use.
 
+## Split repository build
+
+On 2026-12-30 UTC the native build consumed [esp-hal 697bf53](https://github.com/esp-blood/esp-hal/commit/697bf53a742259561ab062e4d685f9fb460680bb)
+and [esp-bsp 1cac825](https://github.com/esp-blood/esp-bsp/commit/1cac82501ba712f9bf1bfe497ba075787b2b92e6)
+with the unchanged application and the panel source above. The standalone
+compiler cache had no ESP-IDF installation. Both the 50,720-byte ELF and
+29,888-byte BIN matched the retained device build byte for byte.
+The [offline inspection](https://github.com/esp-blood/esp-bsp/blob/main/docs/licensing.md#inspect-the-panel-data-in-a-native-image)
+also matched the ROM segments and found the packed stream exactly once
+in each file. No device write or new physical observation was involved.
+
 ## On the board
 
 | UTC | Stimulus | Observation |
@@ -49,7 +64,7 @@ duration includes battery operation. Precise rail timing and the first
 shutdown attempt remain unmeasured. EN resets, ROM loads and
 [earlier images](native.md#bench-record) do not add to this count.
 
-The [power driver](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher.md#battery-and-system-power)
+The [power driver at SDK 02b4f2a](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher.md#battery-and-system-power)
 reported 13 on USB in the Flash test and an ADC sample of 3,134.
 An earlier RAM check reported 11. These are consistent with USB plus
 DONE and USB plus CHRG respectively. The high bit is a raw input.
@@ -110,7 +125,7 @@ unmeasured.
 
 ## Source preview assessment
 
-Keep both repositories private. A [continuous UART run](soak.md) started
+A [continuous UART run](soak.md) started
 at 13:19:23 UTC after the independent CPU0 test and a return to Flash.
 At 13:29:13 UTC the operator ended the run intentionally. A check just
 before the stop covered 148 complete heartbeats spanning 587.986 seconds.
@@ -140,10 +155,9 @@ download of the SPD2010 input matched the hash above. The clean local
 rebuild reused installed tools. A complete first-time setup on a second
 machine remains unverified.
 
-Before changing visibility, finish [source attribution and contributor
-review](licensing.md), confirm asset rights, apply the approved public
-license to eligible files, and obtain explicit owner approval. The
-[hardware qualification targets](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/roadmap.md#private-release-criteria)
+Publication requires explicit owner approval. See the [license review](licensing.md)
+and the [source preview scope](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#source-preview).
+[Hardware qualification targets](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#hardware-qualification)
 are separate. Do not claim revision-specific reliability, 100 cold starts,
 24-hour stability, task isolation, matched C latency or verified vendor
 recovery on the basis of these tests.

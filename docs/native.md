@@ -6,36 +6,49 @@ UI, inputs, BSP and peripheral drivers. Xtensa assembly supplies startup,
 vectors and memory access. There is no IDF second stage, partition lookup,
 FreeRTOS task, C application or network service. The current build maps
 8 MiB of octal PSRAM for CPU0 on the tested profile. See the
-[current results and limits](watcher-validation.md).
+[historical results and limits](watcher-validation.md).
 
 ## Build
 
-Use the [standalone tool setup](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/standalone.md#prepare-the-tools)
+Use the [standalone tool setup](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools)
 on Apple Silicon macOS, including Python 3.12, standalone esptool 5.7.0,
 Espressif Clang 20.1.1, Xtensa GCC 15.2.0 and the experimental Blood
-0.0.25 compiler. Host tests use Blood 0.0.27 and a C compiler. Ensure the
-SDK Git checkout contains the exact [pin](../sdk.rev). Set `ESP_BLOOD_ROOT`
-if its location differs from `../esp-blood`.
+0.0.25 compiler. Host tests use Blood 0.0.27 and a C compiler.
 
-Set `PANEL_SOURCE` to a local copy of the pinned
+Run from the demos root. The native build reads two Git archives.
+
+| Checkout | Required commit | Override |
+| --- | --- | --- |
+| [SDK](https://github.com/esp-blood/esp-hal) in `../esp-hal` | [sdk.rev](../sdk.rev) | `ESP_BLOOD_ROOT` |
+| [BSP](https://github.com/esp-blood/esp-bsp) in `../esp-bsp` | [bsp.rev](../bsp.rev) | `ESP_BLOOD_BSP_ROOT` |
+
+Each checkout must contain its exact commit. The pinned BSP must also
+select the same SDK as the demo. A shallow checkout can lack these objects.
+Set overrides to absolute paths when using different directories.
+
+[Prepare the panel source](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-panel.md#optional-startup-input-and-host-replay)
+and set `PANEL_SOURCE` to a local copy of the pinned
 [Espressif SPD2010 1.0.2 file](https://github.com/espressif/esp-iot-solution/blob/1f855ac00e3fdb33773c8ba5893d4f98f1d9b576/components/display/lcd/esp_lcd_spd2010/esp_lcd_spd2010.c).
-The SDK checks its SHA-256 and the initialization stream, then stages data
-in a temporary Blood package. The driver C file is never compiled. Keep
-the table and firmware private pending [license review](licensing.md).
+The [BSP staging tool](https://github.com/esp-blood/esp-bsp/blob/main/tools/watcher_panel.py)
+checks the SHA-256 and initialization stream before staging a temporary
+Blood package. The driver C file is never compiled. Keep the table and
+firmware outside the repository. See [distribution limits](licensing.md).
 
 ```bash
-export ESP_BLOOD_ROOT="$PWD/../esp-blood"
+python3 tests/tools/check-dependencies.py
 ./tests/watcher-native/run.sh
 out=$(mktemp -d)
 python3 tools/build-watcher-native.py --panel-source "$PANEL_SOURCE" "$out"
-python3 "$ESP_BLOOD_ROOT/tools/verify_rt.py" "$out/watcher.elf" "$out/watcher.bin" --profile watcher
 esptool --chip esp32s3 image-info "$out/watcher.bin"
 ```
 
-The [builder](../tools/build-watcher-native.py) exports a clean SDK snapshot
-and requires an empty destination. It checks entry points and native
-drivers and rejects a mismatched image. The last two commands above use
-the SDK checkout and standalone esptool for inspection. None opens a port.
+The first command checks the dependency pins against synthetic Git archives.
+The [builder](../tools/build-watcher-native.py) requires an empty destination.
+It checks entry points and native drivers, then uses the archived
+[BSP packer and verifier](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-flash.md#build-and-check-the-file)
+to produce a matched ELF and BIN. The final command inspects the BIN with
+standalone esptool. None opens a device port. Run the [BSP checks](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher.md#board-checks)
+separately from the esp-bsp root.
 
 The [host tests](../tests/watcher-native/run.sh) include 24 application
 scenarios. They also stream 102 RGB565 frames from the real renderer
@@ -70,7 +83,7 @@ Review any intentional pixel changes before replacing that digest.
   Disconnecting USB while the battery is supplying power is a continuity
   test. Never count it as a cold start.
 
-The [BSP](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher.md)
+The [BSP](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher.md)
 uses I2C0 for PCA9535, GPIO41/42 for quadrature, LEDC1 for GPIO8, SPI3
 for RGB565 and separate I2C1 for SPD2010 touch. The application preserves
 the system hold at startup. It reads charger flags, briefly enables the
@@ -97,7 +110,7 @@ and [UART soak](soak.md).
 
 ## Image and recovery
 
-This [physical profile](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher-flash.md)
+This [physical profile](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-flash.md)
 targets one standard Watcher with ESP32-S3 silicon v0.2, a 40 MHz crystal
 and 32 MiB flash. PCB revision is unknown. The header requests DIO at
 40 MHz. Check model, wiring, flash, security state, authorization and
@@ -113,8 +126,9 @@ application set. Vendor restoration was not tested.
 
 ## Bench record
 
-See the [newer power, memory, graphics and audio tests](watcher-validation.md)
-for the current build. The observations below apply to earlier images.
+These historical observations predate the separate BSP repository.
+The [power, memory, graphics and audio tests](watcher-validation.md)
+cover a later image. Keep both records distinct from a new build.
 
 On 2026-12-30 UTC one standard USB-powered Watcher was tested with the
 standalone toolchain above. Both builds were loaded into RAM first and

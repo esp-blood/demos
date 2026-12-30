@@ -1,6 +1,12 @@
 # SenseCAP Watcher demo architecture
 
-The [SDK](https://github.com/esp-blood/esp-blood) builds the library. This repository owns application behavior and board acceptance.
+This repository owns application behavior and board acceptance.
+The [SDK](https://github.com/esp-blood/esp-hal) supplies the ESP32-S3 runtime
+and HAL. The [BSP](https://github.com/esp-blood/esp-bsp) owns the Watcher
+drivers, [board checks](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher.md#board-checks)
+and [physical ROM image profile](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-flash.md).
+The [ESP-IDF integration](https://github.com/esp-blood/esp-idf) is optional.
+
 The first integration unit is a local feedback loop on SenseCAP Watcher.
 Turning the wheel changes the backlight. Pressing it restores a known level.
 The test needs no network, account, camera, or vendor cloud service.
@@ -61,7 +67,11 @@ See [verification](verification.md) for the measured scope.
 
 ## Source boundaries
 
-The hardware input is [CodeCraft at e9305c7](https://github.com/Links17/codecraft-ai-hardware/tree/e9305c779f520c05e86f51ff16dcbaf0073dd83d/devices/sensecap-watcher/targets).
+The [native build](native.md#build) uses the [SDK](../sdk.rev) and
+[BSP](../bsp.rev) pins plus a local Espressif SPD2010 data source.
+The ESP-IDF comparison uses a separate [adapter pin](../idf.rev) for Blood.
+
+The comparison's hardware input is [CodeCraft at e9305c7](https://github.com/Links17/codecraft-ai-hardware/tree/e9305c779f520c05e86f51ff16dcbaf0073dd83d/devices/sensecap-watcher/targets).
 The driver stages four headers, three C files, and the display SDK defaults
 from Git objects. The application can build with a dirty reference worktree
 without using its edits. The reference supplies no application policy.
@@ -70,7 +80,7 @@ the dependency with a reviewed board package.
 
 The [Watcher hardware overview](https://wiki.seeedstudio.com/watcher_hardware_overview/)
 and [vendor firmware](https://github.com/Seeed-Studio/SenseCAP-Watcher-Firmware)
-provide board context. The pinned defaults request ESP32-S3, 32 MB flash,
+provide board context. The comparison defaults request ESP32-S3, 32 MB flash,
 and 8 MB octal PSRAM with XIP. Verify the connected device before writing.
 Record the exact board revision, panel, and memory configuration. A matching
 chip alone cannot identify a board.
@@ -88,7 +98,7 @@ The [service contract](../examples/watcher/main/port.h) uses signed 32-bit
 values. Blood chooses sequencing, rendering, polling, button edges, state
 transitions, and which events to report. The C port owns the task entry,
 BSP handles, active-low decoding, raw input sample, DMA row, and log sink.
-The [CMake adapter](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/esp-idf/blood.cmake)
+The [CMake adapter](https://github.com/esp-blood/esp-idf)
 links the Blood static library with its generated header.
 
 The [C reference](../examples/watcher/main/baseline.c) implements the same

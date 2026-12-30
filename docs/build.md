@@ -1,7 +1,17 @@
 # Build and verify the Watcher demo
 
 For the standalone Flash image and touch tests, start with the [native guide](native.md).
-The sections below reproduce the ESP-IDF comparison builds.
+The sections below cover the optional ESP-IDF comparison builds.
+Run the commands from the demos root.
+
+| Mode | Inputs |
+| --- | --- |
+| `host` | [SDK](../sdk.rev), host Blood compiler and C compiler |
+| `baseline` | ESP-IDF installation and [hardware reference](architecture.md#source-boundaries) |
+| `blood` | Baseline inputs, SDK, [ESP-IDF adapter](../idf.rev) and target Blood compiler |
+
+The comparison uses the reference C board support. It has no dependency
+on the native BSP or its panel data.
 
 ## Host test
 
@@ -9,7 +19,7 @@ Use Bash on Apple Silicon macOS. Clone the SDK and demos side by side as
 shown in the [README](../README.md). The SDK checkout must contain the Git
 object listed in [sdk.rev](../sdk.rev). A shallow checkout can lack that object.
 
-Follow the [SDK setup](https://github.com/esp-blood/esp-blood/blob/main/docs/build.md#prepare-a-clean-cache)
+Follow the [SDK setup](https://github.com/esp-blood/esp-hal/blob/main/docs/build.md#prepare-a-clean-cache)
 to install Blood 0.0.27 and a host C compiler. Run `./tools/watcher.sh host`
 from this repository. A successful run includes six Blood tests, scripted
 startup, display, input, and recovery checks, and 82,820 policy calls per
@@ -17,25 +27,29 @@ implementation. No ESP-IDF installation or board is required.
 
 ## Firmware
 
-Use the [SDK instructions](https://github.com/esp-blood/esp-blood/blob/main/docs/build.md)
-to prepare ESP-IDF 6.0.2, Xtensa GCC 15.2, Espressif LLVM 20.1.1, and the
-experimental Blood compiler. Keep the SDK as `../esp-blood` or set
-`ESP_BLOOD_ROOT` to the path of another checkout. Set `CODECRAFT_ROOT` to a
-local Git checkout with the [hardware revision](architecture.md#source-boundaries).
+Follow the [adapter setup](https://github.com/esp-blood/esp-idf/blob/main/docs/build.md#install-esp-idf-602-once)
+for ESP-IDF 6.0.2 and Xtensa GCC 15.2. For Blood also follow the
+[SDK instructions](https://github.com/esp-blood/esp-hal/blob/main/docs/build.md)
+for Espressif LLVM 20.1.1 and the experimental compiler. Set `CODECRAFT_ROOT`
+to a local Git checkout containing the pinned hardware revision.
+
+The Blood comparison expects the SDK at `../esp-hal` and the
+[adapter repository](https://github.com/esp-blood/esp-idf) at `../esp-idf`.
+Change the paths below for other locations. `ESP_BLOOD_IDF_ROOT` points
+to the adapter checkout. The Espressif SDK has a separate installation.
 
 ```bash
-export ESP_BLOOD_ROOT="$PWD/../esp-blood"
+export ESP_BLOOD_ROOT="$PWD/../esp-hal"
+export ESP_BLOOD_IDF_ROOT="$PWD/../esp-idf"
 export CODECRAFT_ROOT=/absolute/path/to/codecraft-ai-hardware
 ./tools/watcher.sh baseline
 "$ESP_BLOOD_ROOT/tools/bootstrap-compiler.sh"
 ./tools/watcher.sh blood
 ```
 
-The C baseline uses the board checkout and IDF alone. The other modes read
-three SDK files from the pinned Git commit. Editing a working tree cannot
-silently change these files. For an SDK update, review the exact commit and
-run all three checks before committing the new pin. Revert the pin to return
-to a previous SDK. A different compiler revision can require a separate cache.
+The driver reads dependency files from the pinned Git commits. A shallow
+clone may lack a required object. Check all three modes when updating
+a pin. A different compiler revision can require a separate cache.
 
 Each build prints a workspace. The generated ELF, application, bootloader,
 partition table, and `flasher_args.json` belong to one run. The driver checks
@@ -47,10 +61,11 @@ no usable image.
 
 ## Recheck a pair
 
-In an activated IDF Bash shell, use absolute run directories from the driver.
+Use the absolute run directories printed by the driver. To activate IDF in Bash
+with a custom cache, follow the [activation guide](https://github.com/esp-blood/esp-idf/blob/main/docs/build.md#activate-and-check-the-environment).
 
 ```bash
-source "$HOME/Library/Caches/esp-blood-dev/idf/env.sh"
+source "${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}/idf/env.sh"
 ./tools/verify-watcher.sh blood "$BLOOD_RUN"
 ./tests/tools/verify-watcher.sh "$BASELINE_RUN" "$BLOOD_RUN"
 ```

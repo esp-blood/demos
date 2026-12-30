@@ -1,8 +1,14 @@
-# Release license review
+# Source and distribution review
 
-[Current terms](../LICENSE.md) apply during development. This list records upstream
-inputs and work required for a public release. A tool's license alone cannot
-establish which runtime code or data appears in firmware.
+[Private terms](../LICENSE.md) remain in effect for this candidate.
+The proposed choice for original work follows
+[esp-rs/esp-hal](https://github.com/esp-rs/esp-hal/blob/2332dba50b78db7cb5c64eeecbde4b3560f188e5/esp-hal/Cargo.toml).
+Both [MIT](../LICENSE-MIT) and [Apache-2.0](../LICENSE-APACHE) texts are staged.
+Use the [source inventory](../THIRD_PARTY.md) for third-party inputs.
+Check authorship, rights, change notices and any additional terms before
+the owner approves a public grant. Exclude unresolved material. Review
+history separately from a clean source archive. Binary distribution needs
+a separate review of tool runtimes, linked objects and embedded data.
 
 | Input | Use and review |
 | --- | --- |
@@ -26,7 +32,7 @@ Check runtime objects and all remaining dependencies before distribution.
 The [native build](native.md) stages a table from the exact Espressif panel
 source. Review the embedded data, credits and changes before redistribution.
 The repository excludes vendor source, generated tables and firmware images.
-Follow the [SDK image inspection](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/licensing.md#inspect-the-panel-data-in-a-native-image)
+Follow the [BSP image inspection](https://github.com/esp-blood/esp-bsp/blob/main/docs/licensing.md#inspect-the-panel-data-in-a-native-image)
 for each ELF and BIN. A standalone link still embeds the 2,856-byte panel
 stream. Include the Espressif attribution and change notice in any
 approved distribution. Review the artwork and compiler runtime separately.
@@ -41,18 +47,3 @@ build-artifact patterns. The only binary blob in each history was the
 shared README artwork. This limited screen leaves metadata, complete
 history review, asset rights, compiler notices and contributor permissions
 open. The packed panel data is present in both [verified files](watcher-validation.md#reproduce-the-image).
-
-## Before a public license change
-
-1. Map each distributed file to its origin, version, hash, copyright holders,
-   license, notices, and changes. Include generated inputs, assets, and binaries.
-2. Review source and firmware separately. Exclude unresolved inputs. Ensure a
-   fresh checkout can obtain permitted external dependencies independently.
-3. Check contributor rights and record written approval from the project owner.
-4. Only after approval, replace the private notice with a dual-license statement,
-   add complete [MIT](https://spdx.org/licenses/MIT.html) and
-   [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0.txt) texts, set the
-   correct copyright holder, and identify original files with SPDX expressions.
-   Keep third-party identifiers and notices intact.
-5. Rebuild, audit history and archives for private material, then ask the owner
-   for an explicit publication action. A successful audit leaves visibility unchanged.

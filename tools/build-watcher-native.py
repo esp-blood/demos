@@ -2,31 +2,16 @@
 """Build the standalone Watcher ELF and ROM image offline. No device access."""
 import argparse
 import hashlib
-import io
-import os
-import re
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+sys.dont_write_bytecode = True
+from dependencies import export_native
+
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def export_sdk(dest):
-    checkout = Path(os.environ.get("ESP_BLOOD_ROOT", ROOT.parent / "esp-blood"))
-    pin = (ROOT / "sdk.rev").read_text().removesuffix("\n")
-    if not re.fullmatch("[0-9a-f]{40}", pin):
-        raise ValueError("expected a full lowercase Git commit in sdk.rev")
-    git = ["git", "--no-replace-objects", "-C", checkout]
-    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
-    if subprocess.check_output([*git, "cat-file", "-t", pin], env=env) != b"commit\n":
-        raise ValueError("sdk.rev must name a commit")
-    archive = subprocess.check_output([*git, "archive", "--format=tar", pin], env=env)
-    with tarfile.open(fileobj=io.BytesIO(archive)) as source:
-        source.extractall(dest, filter="data")
-    print("SDK", pin, flush=True)
 
 
 def check_link(elf):
@@ -58,17 +43,18 @@ def main():
         parser.error("expected an empty output directory")
     with TemporaryDirectory() as folder:
         work = Path(folder)
-        export_sdk(work / "sdk")
-        sys.path.insert(0, str(work / "sdk/tools"))
+        export_native(work)
+        from watcher_sdk import compile_board
         from build_rt import CC, RT, compile_inputs, run
         from pack_watcher import pack
 
-        inputs = compile_inputs("watcher_native", ROOT / "examples/watcher-native",
-                                work, ("esp-println", "watcher"), args.panel_source)
+        *inputs, hal = compile_inputs("watcher_native", ROOT / "examples/watcher-native",
+                                      work, ("esp-println",))
+        board = compile_board(work, args.panel_source)
         elf, image = work / "watcher.elf", work / "watcher.bin"
         run(CC, "-nostdlib", "-static", "-Wl,--gc-sections,--fatal-warnings",
             "-T", ROOT / "examples/watcher-native/scratch.ld",
-            "-T", RT / "ram.ld", *inputs, "-o", elf)
+            "-T", RT / "ram.ld", *inputs, board, hal, "-o", elf)
         run("xtensa-esp-elf-size", elf)
         check_link(elf)
         pack(elf.read_bytes(), image)

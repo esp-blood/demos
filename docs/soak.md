@@ -96,4 +96,6 @@ memory checks cannot exclude progressive memory loss elsewhere. Measure
 stack margins and memory use separately. Count cold starts independently
 with evidence of full power loss. An EN reset, a USB disconnect under
 battery power or a repeated startup marker does not establish a cold start.
-See the [private release criteria](https://github.com/esp-blood/esp-blood/blob/main/docs/roadmap.md#private-release-criteria).
+This optional procedure supports [future hardware qualification](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#hardware-qualification).
+The [source preview](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#source-preview)
+requires no long-duration test.

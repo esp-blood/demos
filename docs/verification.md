@@ -4,6 +4,20 @@
 for hardware results. The board revision is unknown. Follow the
 [hardware procedure](hardware.md) before qualifying this demo.
 
+For current comparison commands see [Build and verify](build.md).
+
+## Source preview verification
+
+On 2026-12-30 UTC, the split repositories passed both host policy runs
+with 82,820 direct calls per implementation. The ESP-IDF 6.0.2 builds
+used Xtensa GCC 15.2.0. Both fresh ELF and BIN pairs passed the verifier
+and its fixtures rejected ten modified or mismatched cases. The Blood
+control used [esp-hal 697bf53](https://github.com/esp-blood/esp-hal/commit/697bf53a742259561ab062e4d685f9fb460680bb)
+and the adapter from [esp-idf a6d65f7](https://github.com/esp-blood/esp-idf/commit/a6d65f7f1b05813b0543a74c73852b70b06e9ac6).
+The subsequent documentation update in [idf.rev](../idf.rev) preserves
+the exact `blood.cmake` bytes. No control firmware was flashed.
+The following records predate this repository split.
+
 ## Control rebuild for the native Watcher tests
 
 On 2026-12-30 UTC the [native test revision](https://github.com/esp-blood/demos/commit/f217f0c7c91e8fa35e00d805b30bbd948f0f10a2)

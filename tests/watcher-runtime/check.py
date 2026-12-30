@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
-export_sdk = runpy.run_path(str(ROOT / "tools/build-watcher-native.py"))["export_sdk"]
+sys.path.insert(0, str(ROOT / "tools"))
+from dependencies import export_sdk
+
 EXPECTED = b"WB# 0 6301\r\n" * 6 + (
     b"WB# 1 3952\r\nWB# 2 0\r\nWB# 3 10000\r\nWB# 4 10000\r\n"
     b"WB# 5 20000\r\nWB# 6 3952\r\nWB# 99 0\r\n"

@@ -12,3 +12,4 @@ ts	phase	decision	why	evidence	result
 2026-12-30T13:19:41Z	verification	Run the allocator and scheduler independently in RAM	Measure state changes without touching Flash	docs/watcher-runtime.md	Two counters reached 10000 each and the arena recovered its full payload
 2026-12-30T13:19:41Z	verification	Reject discontinuous UART captures on both clocks	Require one continuous observation interval	docs/soak.md	Synthetic boundaries and a short board rehearsal passed. Full duration remains pending
 2026-12-30T13:23:36Z	verification	Record a live UART feed on POSIX	Keep device ownership separate from stream validation	docs/soak.md	A synthetic pipe, split reads and fault injection passed. A trusted live source remains necessary
+2026-12-30T13:53:49Z	scope	Maintain application examples and their validation records	Allow independent review and versioning	AGENTS.md	Use a separate repository and verification procedure

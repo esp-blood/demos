@@ -45,5 +45,6 @@ thread-local storage. It cannot predict free stack during the Blood loop.
 Log the minimum free heap and check for a downward trend under repeated
 input and recoverable bus failures.
 
-The [release criteria](https://github.com/esp-blood/esp-blood/blob/main/docs/roadmap.md) also require long-running tests, timing,
-task isolation, stack and heap measurements, and a redistribution review.
+The [future hardware qualification targets](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#hardware-qualification)
+include extended runs and timing measurements. The [source preview](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#source-preview)
+makes no long-duration reliability claim.

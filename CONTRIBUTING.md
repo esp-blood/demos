@@ -13,7 +13,7 @@ characters without a final period. Separate the body with a blank line. Explain
 the reason, risk, and migration path for a breaking change. For example,
 
 ```text
-feat(watcher): clamp backlight requests before calling the driver
+fix(build): reject an incomplete library before linking
 ```
 
 Enable the local check with `git config --local core.hooksPath .githooks`.

@@ -1,114 +1,68 @@
-<p align="center">
-  <img src="docs/assets/esp-blood.png" width="88" height="88" alt="esp-blood 电路水滴标志">
-</p>
+# esp-blood demos
 
-<h1 align="center">esp-blood demos</h1>
-<p align="center"><strong>用 Blood 原生驱动 ESP32-S3 和 SenseCAP Watcher</strong></p>
-<p align="center">
-  <a href="docs/build.md">构建指南</a> ·
-  <a href="docs/architecture.md">架构设计</a> ·
-  <a href="https://github.com/esp-blood/esp-blood">SDK</a> ·
-  <a href="README.md">English</a>
-</p>
+<a href="README.md">English</a> · [版本说明](RELEASE_NOTES.md) · [CI](docs/ci.md) · [架构设计](docs/architecture.md)
 
-[原生 Watcher 示例](docs/native.md)从 SPI Flash 独立启动，无需 ESP-IDF。
-点按屏幕可显示青色十字，拖动底部亮度条或转动滚轮可调光，短按滚轮恢复到 50%。
-点红色水滴播放两音提示。长按滚轮约 4 秒切换电池供电保持，电池图标内出现白点
-表示已开启。仅靠电池供电时，关闭保持会使设备关机。
+**在 ESP32-S3 SenseCAP Watcher 上运行原生 Blood 应用。**
+[应用](examples/watcher-native/main.blood)从 SPI Flash 直接启动，在 CPU0 上运行，无需 ESP-IDF。
+转动滚轮或拖动亮度条可调光，短按滚轮恢复到 50%，点红色水滴播放两音提示。
+[板级驱动](https://github.com/esp-blood/esp-bsp)和[芯片 HAL](https://github.com/esp-blood/esp-hal)分别维护在独立仓库中。
 
-每次心跳都检查八线 PSRAM 的 128 个页面。麦克风仅用于单独的 RAM 诊断程序。
-[Blood 应用](examples/watcher-native/main.blood)运行在 CPU0 上。
+> **v0.1.0-alpha · 私有源码预览版。** [历史真机测试](docs/watcher-validation.md)
+> 仅覆盖一台 PCB 版本未知的标准版 Watcher。尚无全天稳定性结论，也未验证 Watcher Plus。
 
-> **私有预览版。** [真机记录](docs/watcher-validation.md)来自一台 PCB 版本未知的设备。
-> 原有 ESP-IDF 版本保留作对照。
+## 无需硬件，先运行示例测试
 
-## 无需开发板，先在主机上运行测试
-
-将两个私有仓库克隆到同一个目录下。示例从相邻的 SDK 仓库读取[锁定版本](sdk.rev)。
+在 Apple Silicon Mac 上准备 Bash、Git、Python 3.12、C 编译器和
+[Blood 0.0.27](https://github.com/esp-blood/esp-hal/blob/main/docs/build.md#prepare-a-clean-cache)。
+将以下私有仓库克隆到同一目录下。已有的仓库可直接复用。
 
 ```bash
-git clone https://github.com/esp-blood/esp-blood.git
+git clone https://github.com/esp-blood/esp-hal.git
+git clone https://github.com/esp-blood/esp-bsp.git
 git clone https://github.com/esp-blood/demos.git
 cd demos
-```
-
-在 Apple Silicon Mac 上[准备 Blood 0.0.27 和 C 编译器](docs/build.md#host-test)，
-然后在仓库根目录执行下面的命令。
-
-```bash
+export ESP_BLOOD_ROOT="$PWD/../esp-hal"
+export ESP_BLOOD_BSP_ROOT="$PWD/../esp-bsp"
+python3 tests/tools/check-dependencies.py
 ./tests/watcher-native/run.sh
-./tools/watcher.sh host
 ```
 
-原生测试覆盖 24 组应用场景。对照版先运行 6 项 Blood 单测。[主机测试](tests/watcher/host.c)用同一组模拟硬件事件分别检查
-Blood 应用和 C 对照版，覆盖启动失败、图案绘制、输入中断和写入恢复。每种实现还要完成
-82,820 次亮度调用，每次只写一次背光。
+第一项测试用模拟的 Git 归档检查依赖处理。第二项覆盖 24 组应用场景，
+并将连续 102 帧 RGB565 图像的摘要与基准值比对。
 
-## 构建独立启动镜像
+## 构建独立启动的 Watcher 镜像
 
-[准备独立工具链并设置 `PANEL_SOURCE`](docs/native.md#build)。本地乐鑫文件仅提供屏幕初始化数据。
+[原生构建](docs/native.md#build)从本地仓库读取 [sdk.rev](sdk.rev) 和 [bsp.rev](bsp.rev)
+指定的提交。两个仓库都必须包含相应的提交，且 BSP 与示例锁定的 SDK 必须一致。
+若仓库位于其他位置，请调整上面的环境变量。
+
+[安装独立工具链](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools)，
+并[设置 `PANEL_SOURCE`](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-panel.md#optional-startup-input-and-host-replay)
+指向指定版本的乐鑫 SPD2010 文件。该文件仅提供初始化数据。保留当前终端环境并返回 demos 根目录。
 
 ```bash
 out=$(mktemp -d)
 python3 tools/build-watcher-native.py --panel-source "$PANEL_SOURCE" "$out"
+esptool --chip esp32s3 image-info "$out/watcher.bin"
 ```
 
-离线构建生成 `watcher.elf` 和 `watcher.bin`。真机镜像会覆盖零偏移处的引导程序。
-请勿向真机写入 QEMU 镜像。
+构建脚本离线生成并验证 `watcher.elf` 和 `watcher.bin`。这些命令不会写入设备。
+**将真机镜像写入偏移零处会覆盖引导程序。** 操作前请阅读[恢复限制](docs/native.md#image-and-recovery)。
+请勿将 QEMU 镜像写入真机。
 
-## ESP-IDF 对照版的应用循环
+## 继续探索
 
-[应用入口](examples/watcher/blood/app.blood)初始化显示屏和旋钮，画出三条白色竖带，
-请求将亮度设为 50%，随后每轮等待 40 毫秒再读取输入。
-
-```blood
-    loop {
-        if Platform.wait(40) != 0 { break state.percent }
-        let pressed = Knob.read()
-        if pressed < 0 {
-            let _ = Platform.report(SKIPPED, 0, 0, state.percent)
-            continue
-        }
-        let counts = Knob.counts()
-        let reset = state.press_edge(pressed == 1)
-        if reset || counts != 0 { state.apply(counts, reset, APPLIED) }
-    }
-```
-
-旋钮每个带符号计数对应一个百分点。[亮度策略](examples/watcher/blood/policy.blood)
-将请求限制在 0–100%。新按下时，复位优先于同次采样中的转动。持续按住不会反复复位。
-读取失败会保留按键状态，写入失败会保留上次成功写入的亮度。
-
-### C 还负责什么
-
-[硬件适配层](examples/watcher/main/main.c)从 ESP-IDF 进入 `watcher_run`，处理驱动调用、
-DMA 缓冲区、延时和日志。应用行为全部在 Blood 中实现。
-[独立 C 对照程序](examples/watcher/main/baseline.c)只参与基线构建。
-[链接检查](tools/verify-watcher.sh)会核对两个版本的入口来自哪个目标文件。
-
-## 构建 ESP-IDF 对照固件
-
-按[工具链指南](docs/build.md)准备 ESP-IDF 6.0.2、Xtensa GCC 15.2 和乐鑫 LLVM 20.1.1。
-引导脚本会构建基于 Blood 0.0.25 的实验性交叉编译器。
-将 `CODECRAFT_ROOT` 指向包含[指定板级参考版本](docs/architecture.md#source-boundaries)的本地 Git 仓库。
-
-```bash
-export CODECRAFT_ROOT=/absolute/path/to/codecraft-ai-hardware
-./tools/watcher.sh baseline
-../esp-blood/tools/bootstrap-compiler.sh
-./tools/watcher.sh blood
-```
-
-两种固件共用同一份板级配置。每次构建都会打印独立的工作目录，并核对固件镜像与 ELF 是否匹配。
-这些命令不会写入设备。
-
-| 想了解的内容 | 从这里开始 |
+| 目标 | 指南 |
 | --- | --- |
-| 镜像大小、任务内存和待验证项 | [构建记录](docs/verification.md) |
-| C 头文件与 Blood 静态库如何接入 | [ESP-IDF 集成](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/esp-idf/blood.cmake) |
-| ESP32-S3 之外的芯片和驱动规划 | [esp-rs 能力映射](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/parity.md) |
-| 复现问题或提出变更 | [贡献指南](CONTRIBUTING.md) |
+| 体验触控、电池供电保持、调光和提示音 | [交互说明](docs/native.md#what-to-try) |
+| 用独立 RAM 程序检查 PSRAM 或麦克风音量 | [诊断程序](docs/native.md#standalone-diagnostics) |
+| 在 CPU0 上执行双任务检查 | [运行时与内存分配器](docs/watcher-runtime.md) |
+| 在 ESP-IDF 下对比 Blood 与 C | [可选构建](docs/build.md)和[历史结果](docs/verification.md) |
 
-本项目独立开发，参考了 [esp-rs](https://github.com/esp-rs) 的生态设计。
-目前适用[私有开发条款](LICENSE.md)。符合条件的原创部分计划在完成审查并获得所有者批准后，
-采用 MIT OR Apache-2.0 双许可。
+只有可选的 Blood 对照固件需要 [idf.rev](idf.rev) 锁定的 [esp-idf 适配器](https://github.com/esp-blood/esp-idf)。
+若适配器不在 `../esp-idf`，请设置 `ESP_BLOOD_IDF_ROOT`。
+
+## 许可
+
+当前适用[私有条款](LICENSE.md)。符合条件的原创部分计划采用 `MIT OR Apache-2.0` 双许可，
+尚待所有者确认。源码分发包不包含固件、屏幕初始化数据或设备日志。

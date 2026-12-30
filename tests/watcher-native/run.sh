@@ -1,12 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-sdk=${ESP_BLOOD_ROOT:-"$root/../esp-blood"}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-"$sdk/tools/build-library.sh" host watcher_native "$root/examples/watcher-native" "$work"
-cc -std=c11 -Wall -Wextra -Werror -I "$work" "$root/tests/watcher-native/host.c" \
-    "$work/libwatcher_native.a" -o "$work/host"
+sdk=$work/sdk
+python3 -I - "$root/tools" "$sdk" <<'PYTHON'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from dependencies import export_sdk
+export_sdk(Path(sys.argv[2]))
+PYTHON
+"$sdk/tools/build-library.sh" host watcher_native "$root/examples/watcher-native" "$work/lib"
+cc -std=c11 -Wall -Wextra -Werror -I "$work/lib" "$root/tests/watcher-native/host.c" \
+    "$work/lib/libwatcher_native.a" -o "$work/host"
 "$work/host"
 
 # Exercise the actual renderer without the main loop. Stream home followed by

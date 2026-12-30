@@ -16,8 +16,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}
 [[ $cache == /* ]] || fail "ESP_BLOOD_CACHE must be an absolute path"
 if [[ $mode != baseline ]]; then
-    sdk=${ESP_BLOOD_ROOT:-$root/../esp-blood}
-    [[ -d $sdk ]] || fail "set ESP_BLOOD_ROOT to the esp-blood SDK checkout"
+    sdk=${ESP_BLOOD_ROOT:-$root/../esp-hal}
+    [[ -d $sdk ]] || fail "set ESP_BLOOD_ROOT to the esp-hal checkout"
     [[ -r $root/sdk.rev ]] || fail "missing SDK pin in $root/sdk.rev"
     pin=$(<"$root/sdk.rev")
     [[ $pin =~ ^[0-9a-f]{40}$ ]] || fail "expected a full lowercase Git commit in sdk.rev"
@@ -32,8 +32,8 @@ export COPYFILE_DISABLE=1
 
 if [[ $mode != baseline ]]; then
     mkdir "$run/sdk"
-    git -C "$sdk" archive "$pin" -- tools/bootstrap-compiler.sh tools/build-library.sh \
-        esp-idf/blood.cmake | tar -xf - -C "$run/sdk"
+    GIT_ALLOW_PROTOCOL="" GIT_NO_LAZY_FETCH=1 git --no-replace-objects -C "$sdk" archive "$pin" -- \
+        tools/bootstrap-compiler.sh tools/build-library.sh | tar -xf - -C "$run/sdk"
     echo "SDK: $pin"
     build="$run/sdk/tools/build-library.sh"
     package="$root/examples/watcher/blood"
@@ -78,8 +78,16 @@ version=$(idf.py --version)
 baseline=ON
 if [[ $mode == blood ]]; then
     baseline=OFF
+    adapter=${ESP_BLOOD_IDF_ROOT:-$root/../esp-idf}
+    idf_pin=$(<"$root/idf.rev")
+    [[ $idf_pin =~ ^[0-9a-f]{40}$ ]] || fail "expected a full Git commit in idf.rev"
     mkdir "$run/esp-idf"
-    cp "$run/sdk/esp-idf/blood.cmake" "$run/esp-idf/"
+    export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=""
+    [[ $(git --no-replace-objects -C "$adapter" cat-file -t "$idf_pin") == commit ]] ||
+        fail "missing esp-idf adapter commit $idf_pin"
+    git --no-replace-objects -C "$adapter" cat-file blob "$idf_pin:blood.cmake" > "$run/esp-idf/blood.cmake"
+    unset GIT_NO_LAZY_FETCH GIT_ALLOW_PROTOCOL
+    echo "IDF adapter: $idf_pin"
     export ESP_BLOOD_LIB_DIR="$lib"
     "$build" esp32s3 watcher "$package" "$lib"
 fi

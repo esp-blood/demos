@@ -1,10 +1,17 @@
 # Agent guide
 
-This private checkout owns esp-blood demos and their hardware evidence. Treat other repositories as read-only
-references. Begin with `git status --short --branch` and preserve unrelated edits.
-Read [architecture](docs/architecture.md), [build steps](docs/build.md), and the
-[hardware procedure](docs/hardware.md) before changing the demo. Update `sdk.rev`
-only after reviewing the SDK change. Keep SDK sources in their own repository.
+This checkout owns application examples and their validation records.
+Begin with `git status --short --branch` and preserve unrelated edits.
+
+## Scope and validation
+
+Read [architecture](docs/architecture.md), [build steps](docs/build.md)
+and the [hardware procedure](docs/hardware.md). Pin esp-hal in `sdk.rev`,
+esp-bsp in `bsp.rev` and the optional adapter in `idf.rev`. Test the shared
+SDK revision against the BSP pin. Keep reusable drivers upstream.
+Run `python3 tools/ci/check.py` and the relevant [native checks](docs/ci.md).
+For ESP-IDF control changes, rebuild both variants, inspect the target and
+linked symbols, then run the comparison fixtures.
 
 ## Work in small verified steps
 
@@ -23,19 +30,7 @@ within the owner's authorization.
 5. Stop at local review while private. Never push, post an issue, open a public
    PR, change visibility, or publish without explicit authorization.
 
-## Layer boundaries
-
-- Keep product behavior in Blood. Keep C adapters narrow. Use generated headers,
-  fixed-width values, explicit lifetimes, and tested error paths across the ABI.
-- Source every hardware claim next to its use. Pin the vendor reference, board
-  revision, or measured evidence. Preserve unknowns and investigate conflicts.
-- Keep toolchains, SDK caches, generated libraries, images, private logs, and
-  secrets outside version control. Review dependency locks before updating them.
-- Use [build instructions](docs/build.md). For Blood behavior run host tests.
-  For native changes compare the C baseline and Blood image from fresh builds.
-  Verify the target and linked symbols. Report skipped or failed stages separately.
-- A device write requires current authorization, board identity, revision, and
-  confirmed port. Never infer identity from a serial path. Never erase by default.
-  Record only sanitized observations with image and source identity.
-- Notify the owner when the [release criteria](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/roadmap.md) are met.
-  Hardware evidence alone grants no publication rights. See [private terms](LICENSE.md).
+Keep private logs, toolchains, binaries and device identifiers out of Git.
+Separate host, build, emulation and physical observations. Device operations
+need explicit current authorization and a confirmed target and interface.
+Never erase by default. Follow the [private terms](LICENSE.md).

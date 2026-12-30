@@ -3,14 +3,14 @@
 import argparse
 import hashlib
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
-export_sdk = runpy.run_path(str(ROOT / "tools/build-watcher-native.py"))["export_sdk"]
+sys.path.insert(0, str(ROOT / "tools"))
+from dependencies import export_native
 
 
 def main():
@@ -23,9 +23,8 @@ def main():
         parser.error("use a new or empty output directory")
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
-        sdk = work / "sdk"
-        export_sdk(sdk)
-        sys.path.insert(0, str(sdk / "tools"))
+        sdk = export_native(work)
+        from watcher_sdk import compile_board
         from build_rt import CC, RT, run, service_inputs
         from verify_rt import read_elf
 
@@ -38,10 +37,11 @@ def main():
             host / "libwatcher_native.a", "-o", host / "probe")
         run(host / "probe")
 
-        run(sys.executable, sdk / "esp-pac/generate.py", "--check")
+        run(sys.executable, sdk / "tests/check-pac.py")
         run(CC, "-c", RT / "start.S", "-o", work / "start.o")
         run(sdk / "tools/build-hal.sh", "esp32s3", work / "hal", "--native")
-        console, board = service_inputs(("esp-println", "watcher"), work, args.panel_source)
+        console, = service_inputs(("esp-println",), work)
+        board = compile_board(work, args.panel_source)
         for name, source, extra, required in (
             ("psram", memory, (), "esp32s3_psram_map"),
             ("mic", ROOT / "examples/watcher-mic", (board,), "watcher_mic_level"),

@@ -7,12 +7,13 @@ It never writes flash or enables the panel.
 
 ## Reproduce the check
 
-Follow the [standalone setup](native.md#build) and install the SDK's pinned
-ESP32-S3 QEMU. The probe needs no panel data. From the demos root run
-these commands with a sibling SDK checkout containing [the pin](../sdk.rev).
+Follow the [standalone SDK setup](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools) and install the SDK's pinned
+ESP32-S3 QEMU. Run from the demos root with a sibling SDK checkout
+containing [the pin](../sdk.rev). The runtime check needs no BSP checkout
+or panel input.
 
 ```bash
-export ESP_BLOOD_ROOT="$PWD/../esp-blood"
+export ESP_BLOOD_ROOT="$PWD/../esp-hal"
 python3 tests/watcher-runtime/check.py --host
 out=$(mktemp -d)
 python3 tests/watcher-runtime/check.py "$out"
