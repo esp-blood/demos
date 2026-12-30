@@ -1,0 +1,80 @@
+namespace watcher_native
+
+// The panel is 412 square and accepts 32 RGB565 pixels per window.
+// See the Watcher BSP panel.blood panel_draw and panel_fill contracts.
+// A 4 x 8 tile is one window. Bit zero of each glyph row is on the left.
+priv fn ui_glyph(letter: i32, row: i32) -> i32 {
+    let edge = row == 0 || row == 6
+    let corner = row == 1 || row == 5
+    if letter == 0 {
+        if edge || row == 3 { 0x1ff } else { 0x707 }
+    } else if letter == 1 {
+        if row == 6 { 0x7ff } else { 7 }
+    } else if letter == 4 {
+        if edge { 0x1ff } else if corner { 0x387 } else { 0x707 }
+    } else {
+        if edge { 0x1fc } else if corner { 0x38e } else { 0x707 }
+    }
+}
+
+priv fn ui_drop(x: i32, y: i32) -> i32 {
+    // Signed tile coordinates relative to the tip, one half-width per row.
+    let shape = b"\x01\x02\x03\x05\x06\x08\x0a\x0b\x0c\x0c\x0c\x0b\x0a\x08\x05"
+    if x < -12 || x > 12 || y < 0 || y >= 15 { return 0 }
+    let radius = shape[y.to_u64()].to_i32()
+    if x < -radius || x > radius { return 0 }
+    if (x >= -8 && x <= -6 && y >= 9 && y <= 10) ||
+        (x >= -6 && x <= -4 && y == 11) { return 0xffff }
+    if x >= 6 || y >= 13 { return 0xc8a6 }
+    if x < -5 || y < 5 { return 0xfb2e }
+    0xf92a
+}
+
+priv fn ui_tile(x: i32, y: i32) -> i32 {
+    if y >= 5 && y < 20 && x >= 39 && x <= 63 {
+        return ui_drop(x - 51, y - 5)
+    }
+    if y >= 22 && y < 29 && x >= 20 && x < 83 {
+        let offset = x - 20
+        let row = ui_glyph(offset / 13, y - 22)
+        if ((row >> (offset % 13)) & 1) != 0 { return 0xffff }
+    }
+    if y >= 32 && y < 36 && x >= 39 && x < 64 && (x - 39) % 10 < 5 {
+        if y < 35 { return 0xffff }
+        if x < 44 { return 0xf800 }
+        if x < 54 { return 0x07e0 }
+        return 0x001f
+    }
+    0
+}
+
+priv fn draw_home() -> i32 needs { Panel } {
+    for y in 0i32..52i32 {
+        let height = if y == 51 { 4 } else { 8 }
+        for x in 0i32..103i32 {
+            let status = Panel.fill(x * 4, y * 8, 4, height, ui_tile(x, y), 65535)
+            if status != 0 { return status }
+        }
+    }
+    0
+}
+
+// Twenty ten-pixel segments. One percent lights exactly two columns.
+// Repaint both sides so a dimming update cannot leave stale bright pixels.
+priv fn draw_level(percent: i32) -> i32 needs { Panel } {
+    if percent < 0 || percent > 100 { return -1 }
+    for half in 0i32..40i32 {
+        let x = 68 + half * 5 + (half / 2) * 4
+        let left = percent * 2 - half * 5
+        let lit = if left < 0 { 0 } else if left > 5 { 5 } else { left }
+        if lit > 0 {
+            let bright = Panel.fill(x, 320, lit, 6, 0xf92a, 65535)
+            if bright != 0 { return bright }
+        }
+        if lit < 5 {
+            let dim = Panel.fill(x + lit, 320, 5 - lit, 6, 0x3187, 65535)
+            if dim != 0 { return dim }
+        }
+    }
+    0
+}

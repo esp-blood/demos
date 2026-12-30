@@ -1,0 +1,30 @@
+Package {
+    name: "watcher_native"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "blood_main",
+            "watcher_anchor",
+            "esp32s3_i2c0_read_reg",
+            "esp32s3_timer_capture",
+            "esp32s3_timer_low",
+            "esp32s3_timer_start",
+            "esp_blood_load32",
+            "esp_println_decimal",
+            "esp_println_end",
+            "esp_println_word",
+            "watcher_backlight_init",
+            "watcher_backlight_set",
+            "watcher_bus_init",
+            "watcher_button",
+            "watcher_lcd_power_on",
+            "watcher_panel_attach",
+            "watcher_panel_fill",
+            "watcher_panel_init_count",
+            "watcher_panel_init_step",
+            "watcher_wheel_init",
+            "watcher_wheel_read",
+            "watcher_wheel_step",
+        ]
+    }
+}
