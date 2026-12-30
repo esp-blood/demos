@@ -13,3 +13,4 @@ ts	phase	decision	why	evidence	result
 2026-12-30T13:19:41Z	verification	Reject discontinuous UART captures on both clocks	Require one continuous observation interval	docs/soak.md	Synthetic boundaries and a short board rehearsal passed. Full duration remains pending
 2026-12-30T13:23:36Z	verification	Record a live UART feed on POSIX	Keep device ownership separate from stream validation	docs/soak.md	A synthetic pipe, split reads and fault injection passed. A trusted live source remains necessary
 2026-12-30T13:53:49Z	scope	Maintain application examples and their validation records	Allow independent review and versioning	AGENTS.md	Use a separate repository and verification procedure
+2026-12-30T15:17:39Z	tools	Build and verify native images with the pinned Blood tools	Keep image creation and board checks reproducible across the SDK and BSP	docs/watcher-validation.md	Matched the installed image and observed a fresh ROM boot on one Watcher

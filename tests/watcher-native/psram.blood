@@ -1,0 +1,116 @@
+namespace watcher_native
+
+// Match the standalone watcher's exclusive 8 MiB mapping in watcher-psram/main.blood.
+priv const BASE: u32 = 0x3c000000
+priv const SIZE: i32 = 8388608
+priv const WORDS: u32 = 2097152
+
+@derive(Copy, Eq)
+priv enum Fault { None, Probe, Map, Alias, LastBit }
+
+priv struct ProbeState {
+    fault: Fault,
+    data: Vec<std.cell.Cell<u32>>,
+    probes: std.cell.Cell<u32> = std.cell.Cell.new(0u32),
+    maps: std.cell.Cell<u32> = std.cell.Cell.new(0u32),
+    writes: std.cell.Cell<u32> = std.cell.Cell.new(0u32),
+    reads: std.cell.Cell<u32> = std.cell.Cell.new(0u32),
+    field: std.cell.Cell<i32> = std.cell.Cell.new(0i32),
+    row: std.cell.Cell<i32> = std.cell.Cell.new(0i32),
+    done: std.cell.Cell<i32> = std.cell.Cell.new(0i32),
+    error_at: std.cell.Cell<i32> = std.cell.Cell.new(-1i32),
+}
+
+priv layer Diagnostic(s: view ProbeState): Memory, Console {
+    fn probe(polls: i32) -> i32 {
+        assert polls == 65535 && s.probes.get() == 0
+        s.probes.set(1)
+        if s.fault == .Probe { -5 } else { SIZE }
+    }
+
+    fn map(bytes: i32, polls: i32) -> i32 {
+        assert polls == 65535 && bytes == SIZE
+        assert s.probes.get() == 1 && s.fault != .Probe && s.maps.get() == 0
+        s.maps.set(1)
+        if s.fault == .Map { -6 } else { BASE.to_i32() }
+    }
+
+    fn store(address: u32, value: u32) {
+        let n = s.writes.get()
+        let index = n % WORDS
+        assert s.maps.get() == 1 && address == BASE + 4u32 * index
+        // A complete write pass must precede each read pass.
+        assert s.reads.get() == (n / WORDS) * WORDS
+        let slot = if s.fault == .Alias { index % (WORDS / 2) } else { index }
+        if n >= WORDS { assert value == (s.data[slot].get() ^ 0xffffffffu32) }
+        s.data[slot].set(value)
+        s.writes.set(n + 1)
+    }
+
+    fn load(address: u32) -> u32 {
+        let n = s.reads.get()
+        let index = n % WORDS
+        assert s.maps.get() == 1 && address == BASE + 4u32 * index
+        assert s.writes.get() == (1u32 + n / WORDS) * WORDS
+        s.reads.set(n + 1)
+        let value = s.data[index].get()
+        if s.fault == .LastBit && n + 1 == 2u32 * WORDS { value ^ 1u32 } else { value }
+    }
+
+    fn word(value: u32, count: i32, polls: i32) -> i32 {
+        assert polls == 65535
+        if s.field.get() == 0 {
+            assert value == 0x20234257u32 && count == 4
+        } else {
+            assert s.field.get() == 1 && value == 32 && count == 1
+        }
+        0
+    }
+
+    fn decimal(value: i32, polls: i32) -> i32 {
+        assert polls == 65535
+        if s.field.get() == 0 {
+            s.row.set(value)
+        } else if s.row.get() == 97 {
+            assert value == WORDS.to_i32()
+            s.done.set(s.done.get() + 1)
+        } else if s.row.get() == 96 {
+            s.error_at.set(value)
+        }
+        s.field.set(s.field.get() + 1)
+        0
+    }
+
+    fn end(polls: i32) -> i32 {
+        assert s.field.get() == 2 && polls == 65535
+        s.field.set(0)
+        0
+    }
+}
+
+priv fn run_diagnostic(s: ProbeState, result: i32, writes: u32, reads: u32, error_at: i32) {
+    provide { Diagnostic(s) } { assert boot() == result }
+    assert s.probes.get() == 1
+    assert s.maps.get() == (if s.fault == .Probe { 0u32 } else { 1u32 })
+    assert s.writes.get() == writes && s.reads.get() == reads
+    assert s.done.get() == (if s.fault == .None { 1 } else { 0 })
+    assert s.field.get() == 0 && s.error_at.get() == error_at
+}
+
+priv fn simulate(fault: Fault, result: i32, writes: u32, reads: u32, error_at: i32) {
+    let data = Vec.new<std.cell.Cell<u32>>()
+    if writes > 0 {
+        for _ in 0u32..WORDS { data.push(std.cell.Cell.new(0u32)) }
+    }
+    run_diagnostic(ProbeState { fault, data }, result, writes, reads, error_at)
+}
+
+test "full PSRAM scan complements every word before reporting success" {
+    simulate(.None, 0, 2u32 * WORDS, 2u32 * WORDS, -1)
+}
+test "failed probe prevents mapping" { simulate(.Probe, -1, 0, 0, -1) }
+test "failed mapping prevents access" { simulate(.Map, -2, 0, 0, -1) }
+test "4 MiB alias corrupts the first word" { simulate(.Alias, -3, WORDS, 1, 0) }
+test "bit flip in the last read prevents completion" {
+    simulate(.LastBit, -3, 2u32 * WORDS, 2u32 * WORDS, SIZE - 4)
+}

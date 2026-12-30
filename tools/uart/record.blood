@@ -1,0 +1,118 @@
+// POSIX stdin only. The caller owns the passive monitor.
+namespace uart
+
+priv struct Recorder {
+    soak: Soak = Soak {}
+    pending: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64)
+    deadline: u64
+}
+
+priv fn new_log(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    // O_CREAT | O_EXCL | O_RDWR, mode 0600 from the first open.
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 384)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    // A restrictive inherited umask can remove owner access at creation.
+    std.sys.set_file_mode(fd, 384)?
+    move fd
+}
+
+priv fn invalidate(fd: std.os.Fd) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Fs.write_all(fd, "INVALID\n")?
+        std.sys.Fs.sync(fd, .Ordered)?
+    } catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("could not mark capture invalid"),
+    }
+}
+
+// Read back the original descriptor. Positioned reads leave the write offset
+// at EOF in case interruption or a disk error requires an INVALID marker.
+priv fn digest(fd: std.os.Fd) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let hash = std.crypto.Sha256.new()
+    let block = std.bytes.Bytes.with_capacity(65536)
+    let at: u64 = 0
+    loop {
+        block.clear()
+        let size = std.sys.Fs.read_at(fd, at, 65536, mut block)?
+        if size == 0 { break }
+        hash.update(block)
+        at += size
+    }
+    std.enc.hex_32(hash.finish())
+}
+
+priv fn feed(mut rec: Recorder, fd: std.os.Fd, now: Stamp, data: [u8], seconds: u64, progress: bool) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    if now.ms > rec.deadline { fail Problem { reason: "heartbeat timeout" } }
+    if data.len() == 0 { fail Problem { reason: "UART stream ended early" } }
+    let head = prefix(now)
+    rec.pending.push_bytes(data)
+    let block = rec.pending.view_of()
+    let tail = match std.bytes.rfind_byte(block, '\n') { .Some(i) => i + 1, .None => 0 }
+    if block.len() - tail > 64 { fail Problem { reason: "unterminated UART record" } }
+    let start: u64 = 0
+    while start < block.len() {
+        let end = block.find_byte(start, block.len(), '\n')
+        if end == block.len() { break }
+        if end == start || block[end - 1] != '\r' { fail Problem { reason: "expected CRLF" } }
+        let line = block[start..end - 1]
+        start = end + 1
+        let e = parse_event(line)?
+        if !rec.soak.started && e.code != 23 {
+            if !valid_event(e) { fail Problem { reason: "unexpected preamble WB# ${e.code}" } }
+            continue
+        }
+        let entry = std.bytes.Bytes.with_capacity(80)
+        entry.push_str(head)
+        entry.push_bytes(line)
+        entry.push_byte('\n')
+        std.sys.Fs.write_all(fd, entry)?
+        accept(mut rec.soak, now, e)?
+        if e.code == 23 { rec.deadline = now.ms + 6500 }
+        if e.code == 38 {
+            if rec.soak.count == 1 || rec.soak.count % 225 == 0 {
+                std.sys.Fs.sync(fd, .Ordered)?
+                if progress { std.sys.Stdio.write_out("${head}heartbeats ${rec.soak.count}\n")? }
+            }
+            if elapsed_us(rec.soak) / 1000000 >= seconds {
+                if start != block.len() { fail Problem { reason: "trailing UART data after the final heartbeat" } }
+                return true
+            }
+        }
+    }
+    rec.pending.consume(start)
+    false
+}
+
+priv fn tick() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1000000 }
+
+priv fn record(path: str, seconds: u64) -> str
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.os.Libc }
+    fails { Problem, std.sys.IoError, std.os.Errno } {
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer signals.close()?
+    let fd = new_log(path)?
+    defer std.sys.Fs.close(move fd)?
+    errdefer invalidate(fd)
+    let rec = Recorder { deadline: tick() + 10000 }
+    let poll = std.os.poll_batch(0, std.os.POLLIN)
+    let .Some(watcher) = std.sys.Signals.poll_fd(signals) else { fail Problem { reason: "signal watcher unavailable" } }
+    poll.items[1] = std.os.PollFd { fd: watcher.raw_fd(), events: std.os.POLLIN, revents: 0 }
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        let then = tick()
+        if then >= rec.deadline { fail Problem { reason: "heartbeat timeout" } }
+        let timeout = (rec.deadline - then).to_i32()
+        if std.os.Libc.poll(mut poll, std.ffi.CNfds.from_u64(2), timeout)? == 0 {
+            fail Problem { reason: "heartbeat timeout" }
+        }
+        if poll.items[1].revents != 0 { fail Problem { reason: "interrupted" } }
+        let n = std.os.Libc.read(0, mut buf)?
+        let now = Stamp { utc: std.time.wall_ns() / 1000, ms: tick() }
+        if feed(mut rec, fd, now, buf[..n.to_u64()], seconds, true)? { break }
+    }
+    std.sys.Fs.sync(fd, .Ordered)?
+    let hash = digest(fd)?
+    if std.sys.Signals.try_recv(signals)? is .Some(_) { fail Problem { reason: "interrupted" } }
+    "SHA256 $hash\n${soak_result(rec.soak, seconds)?}"
+}

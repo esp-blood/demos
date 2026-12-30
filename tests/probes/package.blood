@@ -1,0 +1,5 @@
+Package {
+    name: "probes"
+    entry: "probes.main"
+    caps: [.Env, .Process, .Stdio]
+}

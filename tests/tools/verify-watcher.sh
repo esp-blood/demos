@@ -67,15 +67,7 @@ reject blood "SDK ignored CONFIG_ESP_MAIN_TASK_STACK_SIZE="
 mv "$tmp/config" "$project/sdkconfig"
 
 # Flip the last bit of the appended digest without touching the image body.
-python - "$run/build/watcher.bin" <<'PY'
-from pathlib import Path
-import sys
-
-image = Path(sys.argv[1])
-data = bytearray(image.read_bytes())
-data[-1] ^= 1
-image.write_bytes(data)
-PY
+"${ESP:-esp}" run "$(dirname "$0")/corrupt" "$run/build/watcher.bin"
 reject blood "bad image hash"
 
 # A valid C application image cannot substitute for the linked Blood ELF.

@@ -1,0 +1,154 @@
+/// Build the Watcher display image or the two RAM diagnostics. Never open a device.
+namespace native
+
+priv const USAGE: str = "usage: esp run tools/native [--ram-probes] --panel-source FILE OUT"
+
+@derive(Show)
+priv struct Problem { message: str }
+
+priv struct Options {
+    panel: str,
+    output: str,
+    probes: bool,
+}
+
+priv fn parse(args: [str]) -> Options fails { Problem } {
+    let cfg = Options { panel: "", output: "", probes: false }
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        i = i + 1
+        if arg == "--ram-probes" && !cfg.probes {
+            cfg.probes = true
+        } else if arg == "--panel-source" && cfg.panel == "" && i < args.len() {
+            cfg.panel = args[i].clone()
+            i = i + 1
+        } else if arg.starts_with("--panel-source=") && cfg.panel == "" {
+            cfg.panel = arg.strip_prefix("--panel-source=") ?? ""
+        } else if !arg.starts_with("-") && cfg.output == "" {
+            cfg.output = arg.clone()
+        } else {
+            fail Problem { message: USAGE }
+        }
+    }
+    if cfg.panel == "" || cfg.output == "" { fail Problem { message: USAGE } }
+    cfg
+}
+
+priv fn command(program: str, args: [str]) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    cmd
+}
+
+priv fn run(cmd: std.sys.Command) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = std.sys.Process.run(cmd)?
+}
+
+priv fn symbols(elf: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let nm = command("xtensa-esp-elf-nm", ["-g", elf.clone()])
+    nm.stdout = .Capture
+    std.sys.Process.run(nm)?.stdout
+}
+
+priv struct Workspace {
+    esp: str,
+    root: str,
+    examples: str,
+}
+
+priv fn builder(paths: Workspace, app: str, phase: str) -> std.sys.Command {
+    let root = paths.root
+    let examples = paths.examples
+    command(paths.esp, [
+        "build", "--sdk", "$root/sdk", "esp32s3", "watcher_native",
+        "$examples/watcher-$app", "$root/$app", "--with", "esp-println",
+        "--script", "$examples/watcher-native/scratch.ld", "--elf-only",
+        phase.clone(), "$root/inputs",
+    ])
+}
+
+priv fn export_file(source: str, dest: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(source)?
+    let file = std.sys.Fs.open(dest, .CreateNew)?
+    defer std.sys.Fs.close(move file)?
+    std.sys.Fs.write_all(file, bytes.view_of())?
+    let digest = std.enc.hex_32(std.crypto.sha256(bytes.view_of()))
+    std.sys.Stdio.write_out("$digest $dest\n")?
+}
+
+priv fn build(cfg: Options) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process }
+    fails { Problem, std.sys.IoError, std.sys.Nonzero } {
+    let esp = std.sys.Env.var_non_empty("ESP") ?? ""
+    if esp == "" { fail Problem { message: "run through esp" } }
+    let out = cfg.output
+    std.sys.Fs.make_dir_all(out)?
+    if !std.sys.Fs.list(out)?.is_empty() {
+        fail Problem { message: "expected an empty output directory: $out" }
+    }
+    let panel = std.sys.Fs.resolve(cfg.panel)?
+    let examples = std.sys.Fs.resolve("examples")?
+    let dir = std.r#test.TempDir.with_prefix("watcher")?
+    defer dir.close()?
+    let root = dir.path()
+    let paths = Workspace { esp: esp.clone(), root: root.clone(), examples: examples.clone() }
+    let sdk = "$root/sdk"
+    let bsp = "$root/bsp"
+    let work = "$root/inputs"
+    run(command(esp, ["deps", "native", root.clone()]))?
+
+    // Both diagnostics use the same startup, console and HAL. Only the mic links the BSP.
+    let first = if cfg.probes { "psram" } else { "native" }
+    run(builder(paths, first, "--prepare"))?
+    run(command(esp, [
+        "run", "$bsp/tools/board", bsp.clone(), sdk.clone(), work.clone(), "--panel-source", panel.clone(),
+    ]))?
+    if cfg.probes {
+        run(builder(paths, "psram", "--reuse"))?
+        check_probe(symbols("$root/psram/image.elf")?, "esp32s3_psram_map")?
+        std.sys.Fs.rename("$work/app", "$work/psram")?
+        run(command("$sdk/tools/build-library.sh", [
+            "esp32s3", "watcher_native", "$examples/watcher-mic", "$work/app",
+        ]))?
+    }
+
+    let app = if cfg.probes { "mic" } else { "native" }
+    let link = builder(paths, app, "--reuse")
+    link.args.push("--insert")
+    link.args.push("$work/watcher/watcher.o")
+    run(link)?
+    let elf = "$root/$app/image.elf"
+    let listing = symbols(elf)?
+    if cfg.probes {
+        check_probe(listing, "watcher_mic_level")?
+        export_file("$root/psram/image.elf", "$out/psram.elf")?
+        export_file(elf, "$out/mic.elf")?
+    } else {
+        check_display(listing)?
+        let bin = "$root/watcher.bin"
+        run(command(esp, ["run", "$bsp/tools/board", "pack", elf.clone(), bin.clone()]))?
+        run(command(esp, ["run", "$bsp/tools/panel", "check", panel, elf.clone(), bin.clone()]))?
+        export_file(elf, "$out/watcher.elf")?
+        export_file(bin, "$out/watcher.bin")?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.contains("--help") || args.contains("-h") {
+        std.sys.Stdio.eprintln(USAGE)
+        return 0
+    }
+    let error = try {
+        build(parse(args)?)?
+        return 0
+    } catch {
+        Problem { message } => message,
+        std.sys.IoError { path, kind } => "$path: $kind",
+        std.sys.Nonzero { output } => "build command failed (${output.status})",
+    }
+    std.sys.Stdio.eprintln("native: $error")
+    1
+}

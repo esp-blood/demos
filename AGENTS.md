@@ -9,7 +9,10 @@ Read [architecture](docs/architecture.md), [build steps](docs/build.md)
 and the [hardware procedure](docs/hardware.md). Pin esp-hal in `sdk.rev`,
 esp-bsp in `bsp.rev` and the optional adapter in `idf.rev`. Test the shared
 SDK revision against the BSP pin. Keep reusable drivers upstream.
-Run `python3 tools/ci/check.py` and the relevant [native checks](docs/ci.md).
+Use host Blood 0.0.27 and the esp-tools revision selected by the pinned
+SDK's `tools.rev` as shown in the [README](README.md). Run
+`esp run tools/ci/check`, `esp deps test`, `esp run tools/uart test`
+and the relevant [native checks](docs/ci.md).
 For ESP-IDF control changes, rebuild both variants, inspect the target and
 linked symbols, then run the comparison fixtures.
 

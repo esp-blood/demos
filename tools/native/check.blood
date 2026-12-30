@@ -1,0 +1,36 @@
+namespace native
+
+priv const DISPLAY_ENTRIES: [str; 20] = [
+    "_start", "blood_main", "watcher_panel_init_step", "watcher_wheel_read",
+    "watcher_button", "watcher_backlight_set", "esp32s3_qspi_send",
+    "watcher_touch_init", "watcher_touch_read", "esp32s3_i2c_read_raw",
+    "watcher_panel_rect", "esp32s3_qspi_repeat16", "watcher_bus_recover",
+    "watcher_battery_raw", "watcher_battery_hold", "watcher_battery_status",
+    "watcher_speaker_sequence", "esp32s3_i2s_write", "esp32s3_psram_probe",
+    "esp32s3_psram_map",
+]
+
+priv fn check_entries(listing: str, required: [str], forbidden: [str]) fails { Problem } {
+    let names: Vec<str> = Vec.new()
+    for line in std.text.lines(listing) {
+        let fields = std.text.split_whitespace(line)
+        if !fields.is_empty() { names.push(fields[fields.len() - 1].clone()) }
+    }
+    for name in required {
+        if !names.contains(name) { fail Problem { message: "missing native entry $name" } }
+    }
+    for name in forbidden {
+        if names.contains(name) { fail Problem { message: "unexpected native entry $name" } }
+    }
+}
+
+priv fn check_display(listing: str) fails { Problem } {
+    check_entries(listing, DISPLAY_ENTRIES, [
+        "watcher_mic_level", "esp32s3_i2s_level", "app_main",
+        "call_start_cpu0", "xPortStartScheduler", "watcher_run",
+    ])?
+}
+
+priv fn check_probe(listing: str, entry: str) fails { Problem } {
+    check_entries(listing, [entry.clone()], ["app_main", "watcher_speaker_play"])?
+}

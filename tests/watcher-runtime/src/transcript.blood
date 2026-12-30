@@ -1,0 +1,15 @@
+namespace watcher_runtime
+
+// The ROM handoff can miss the first markers on a board. Host and QEMU
+// receive all six. The caller adds the final CRLF.
+priv fn transcript(corrupted: bool) -> str {
+    let text = ""
+    for _ in 0..6 { text.push("WB# 0 6301\r\n") }
+    text.push("WB# 1 3952\r\nWB# 2 0\r\n")
+    if corrupted {
+        text.push("WB# 99 -10")
+    } else {
+        text.push("WB# 3 10000\r\nWB# 4 10000\r\nWB# 5 20000\r\nWB# 6 3952\r\nWB# 99 0")
+    }
+    text
+}

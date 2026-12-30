@@ -1,14 +1,15 @@
 # Check a saved Watcher RAM probe transcript
 
-Use Python 3.12 and the [offline checker](../tools/check-watcher-probe.py)
-with one private file per run. Set each variable to the corresponding
-saved transcript. The checker never opens a device port.
+Follow the [host setup](../README.md#run-the-demo-tests-without-hardware)
+and run the [Blood checker](../tools/uart) from the demos root.
+Set each variable to a private, regular file containing one saved
+transcript. The checker never opens a device port.
 
 ```bash
-python3 tools/check-watcher-probe.py psram "$PSRAM_TRACE"
-python3 tools/check-watcher-probe.py mic "$MIC_TRACE"
-python3 tools/check-watcher-probe.py runtime "$RUNTIME_TRACE"
-python3 tests/tools/check-watcher-probe.py
+esp run tools/uart probe psram "$PSRAM_TRACE"
+esp run tools/uart probe mic "$MIC_TRACE"
+esp run tools/uart probe runtime "$RUNTIME_TRACE"
+esp run tools/uart test
 ```
 
 Keep original captures private with their board, image digest, source pin,

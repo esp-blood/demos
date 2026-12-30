@@ -1,0 +1,67 @@
+namespace uart
+
+priv const USAGE: str = "usage: esp run tools/uart probe {psram,runtime,mic} TRACE\n       esp run tools/uart soak CAPTURE [--seconds N]\n       esp run tools/uart record OUTPUT [--seconds N]\n       esp run tools/uart test"
+
+@derive(Copy)
+priv struct Usage {}
+
+priv fn dispatch(args: Vec<str>) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.os.Libc }
+    fails { Usage, Problem, std.sys.IoError, std.os.Errno, std.Malformed } {
+    if args.len() < 1 { fail Usage {} }
+    let op = args[0].clone()
+    if op == "--help" || op == "-h" { return USAGE }
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") { return USAGE }
+    if op == "test" && args.len() == 1 {
+        let .Some(exe) = std.os.argv0_bytes() else { fail Usage {} }
+        fixtures(exe.to_str()?)?
+        return ""
+    }
+    let kind: str = op.clone()
+    let path: str = ""
+    let seconds = DAY
+    if op == "probe" {
+        if args.len() != 3 || marker(args[1]) < 0 { fail Usage {} }
+        kind = args[1].clone()
+        path = args[2].clone()
+    } else if op == "record" || op == "soak" {
+        let i: u64 = 1
+        let positional = false
+        while i < args.len() {
+            let arg = args[i].clone()
+            if !positional && arg == "--" { positional = true }
+            else if !positional && arg == "--seconds" {
+                i += 1
+                if i >= args.len() { fail Usage {} }
+                seconds = std.num.parse_u64(args[i]) ?? 0
+            } else if !positional && arg.starts_with("--seconds=") {
+                seconds = std.num.parse_u64(arg.strip_prefix("--seconds=") ?? "") ?? 0
+            } else if path != "" || (!positional && arg.starts_with("-") && arg != "-") { fail Usage {} }
+            else { path = arg.clone() }
+            i += 1
+        }
+        if path == "" || seconds == 0 || (op == "record" && seconds > DAY) { fail Usage {} }
+        if op == "record" { return record(path, seconds)? }
+    } else { fail Usage {} }
+    let info = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
+               catch { std.sys.IoError { .. } => fail Usage {} }
+    if !(info.kind is .File) { fail Usage {} }
+    check_trace(kind, path, seconds)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio,
+              std.sys.Clock.Live, std.sys.Signals.Live, std.os.Libc } {
+        try {
+            let result = dispatch(std.os.args())?
+            if result != "" { std.sys.Stdio.write_out("$result\n")? }
+            0
+        } catch {
+            Usage {} => { std.sys.Stdio.eprintln(USAGE); 2 },
+            Problem { reason } => { std.sys.Stdio.eprintln(reason); 1 },
+            std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("UART I/O error: $kind"); 1 },
+            std.os.Errno { code } => { std.sys.Stdio.eprintln("UART input error: $code"); 1 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("invalid fixture text"); 1 },
+        }
+    }
+}

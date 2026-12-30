@@ -9,30 +9,51 @@ the screen, press to restore 50% brightness, or tap the red drop for a
 two-note chime. The [board drivers](https://github.com/esp-blood/esp-bsp)
 and [chip HAL](https://github.com/esp-blood/esp-hal) live in separate repositories.
 
-> **v0.1.0-alpha · Private source preview.** [Historical hardware tests](docs/watcher-validation.md)
+> **v0.1.0-alpha · Private source preview.** [Hardware tests](docs/watcher-validation.md)
 > cover one standard Watcher with an unknown PCB revision. No full-day
 > reliability result or Watcher Plus support is claimed.
 
 ## Run the demo tests without hardware
 
-On Apple Silicon macOS, use Bash, Git, Python 3.12, a C compiler and
+On Apple Silicon macOS, use Bash, Git, Xcode Command Line Tools and
 [Blood 0.0.27](https://github.com/esp-blood/esp-hal/blob/main/docs/build.md#prepare-a-clean-cache).
-Clone the private repositories side by side. Reuse existing clones if available.
+For a fresh setup, clone the private repositories side by side. The SDK
+revision in [sdk.rev](sdk.rev) selects the [esp-tools](https://github.com/esp-blood/esp-tools)
+revision through its `tools.rev` file.
 
 ```bash
+set -eo pipefail
 git clone https://github.com/esp-blood/esp-hal.git
 git clone https://github.com/esp-blood/esp-bsp.git
+git clone https://github.com/esp-blood/esp-tools.git
 git clone https://github.com/esp-blood/demos.git
 cd demos
+git -C ../esp-hal switch --detach "$(cat sdk.rev)"
+git -C ../esp-bsp switch --detach "$(cat bsp.rev)"
+git -C ../esp-tools switch --detach "$(cat ../esp-hal/tools.rev)"
+```
+
+For existing checkouts, use a clean esp-tools tree at the same revision.
+Run the following from the demos root in each shell. If you installed
+Blood outside the SDK cache, set `BLOOD` to its absolute path.
+
+```bash
+set -eo pipefail
+export ESP_BLOOD_CACHE="${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}"
+export BLOOD="${BLOOD:-$ESP_BLOOD_CACHE/blood-host/blood}"
 export ESP_BLOOD_ROOT="$PWD/../esp-hal"
 export ESP_BLOOD_BSP_ROOT="$PWD/../esp-bsp"
-python3 tests/tools/check-dependencies.py
+tools_rev=$(git -C "$ESP_BLOOD_ROOT" show "$(cat sdk.rev):tools.rev")
+test "$(git -C ../esp-tools rev-parse HEAD)" = "$tools_rev"
+export ESP="$PWD/../esp-tools/bin/esp"
+export PATH="${ESP%/*}:$PATH"
+esp deps test
 ./tests/watcher-native/run.sh
 ```
 
 The first test checks dependency handling with synthetic Git archives.
-The second exercises 24 application scenarios and compares a stream of
-102 RGB565 frames against the saved digest.
+The second runs 24 application scenarios in Blood and compares the
+digest of 102 RGB565 frames with the saved reference.
 
 ## Build the standalone Watcher image
 
@@ -41,15 +62,16 @@ The [native build](docs/native.md#build) reads the Git commits in
 those objects, and the BSP must pin the same SDK. Adjust the exported
 paths above for other locations.
 
-[Install the standalone tools](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools)
-and [set `PANEL_SOURCE`](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-panel.md#optional-startup-input-and-host-replay)
-to the pinned Espressif SPD2010 file. It supplies initialization data only.
-Return to the demos root in the same shell.
+[Install the standalone tools](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools).
+If your cache already contains host Blood, continue the manual setup at
+the Espressif LLVM step. The automated installer needs a fresh cache.
+[Set `PANEL_SOURCE`](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-panel.md#optional-startup-input-and-host-replay)
+to the absolute path of the pinned Espressif SPD2010 file. It supplies
+initialization data only. Return to the demos root in the same shell.
 
 ```bash
 out=$(mktemp -d)
-python3 tools/build-watcher-native.py --panel-source "$PANEL_SOURCE" "$out"
-esptool --chip esp32s3 image-info "$out/watcher.bin"
+esp run tools/native --panel-source "$PANEL_SOURCE" "$out"
 ```
 
 The builder produces and verifies `watcher.elf` and `watcher.bin` offline.

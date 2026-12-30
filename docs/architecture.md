@@ -69,6 +69,9 @@ See [verification](verification.md) for the measured scope.
 
 The [native build](native.md#build) uses the [SDK](../sdk.rev) and
 [BSP](../bsp.rev) pins plus a local Espressif SPD2010 data source.
+The SDK's `tools.rev` selects [esp-tools](https://github.com/esp-blood/esp-tools).
+Host Blood runs its commands and the local [image builder](../tools/native),
+[RAM probe checks](../tests/probes) and [UART tools](../tools/uart).
 The ESP-IDF comparison uses a separate [adapter pin](../idf.rev) for Blood.
 
 The comparison's hardware input is [CodeCraft at e9305c7](https://github.com/Links17/codecraft-ai-hardware/tree/e9305c779f520c05e86f51ff16dcbaf0073dd83d/devices/sensecap-watcher/targets).

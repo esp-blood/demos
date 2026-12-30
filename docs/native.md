@@ -10,10 +10,14 @@ FreeRTOS task, C application or network service. The current build maps
 
 ## Build
 
-Use the [standalone tool setup](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools)
-on Apple Silicon macOS, including Python 3.12, standalone esptool 5.7.0,
-Espressif Clang 20.1.1, Xtensa GCC 15.2.0 and the experimental Blood
-0.0.25 compiler. Host tests use Blood 0.0.27 and a C compiler.
+On Apple Silicon macOS, follow the [host setup](../README.md#run-the-demo-tests-without-hardware)
+for Blood 0.0.27 and the esp-tools checkout selected by the pinned SDK.
+Keep that `esp` on `PATH` and use the same `ESP_BLOOD_CACHE` for the
+[standalone tool setup](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools).
+If you already installed the host compiler in that cache, resume the
+manual setup at the Espressif LLVM step. The installer needs a fresh cache.
+The target build uses Espressif Clang 20.1.1, Xtensa GCC 15.2.0 and the
+experimental Blood 0.0.25 compiler.
 
 Run from the demos root. The native build reads two Git archives.
 
@@ -27,27 +31,29 @@ select the same SDK as the demo. A shallow checkout can lack these objects.
 Set overrides to absolute paths when using different directories.
 
 [Prepare the panel source](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-panel.md#optional-startup-input-and-host-replay)
-and set `PANEL_SOURCE` to a local copy of the pinned
+and set `PANEL_SOURCE` to the absolute path of a local copy of the pinned
 [Espressif SPD2010 1.0.2 file](https://github.com/espressif/esp-iot-solution/blob/1f855ac00e3fdb33773c8ba5893d4f98f1d9b576/components/display/lcd/esp_lcd_spd2010/esp_lcd_spd2010.c).
-The [BSP staging tool](https://github.com/esp-blood/esp-bsp/blob/main/tools/watcher_panel.py)
+The [BSP staging tool](https://github.com/esp-blood/esp-bsp/tree/main/tools/panel)
 checks the SHA-256 and initialization stream before staging a temporary
 Blood package. The driver C file is never compiled. Keep the table and
 firmware outside the repository. See [distribution limits](licensing.md).
 
 ```bash
-python3 tests/tools/check-dependencies.py
+esp deps test
 ./tests/watcher-native/run.sh
 out=$(mktemp -d)
-python3 tools/build-watcher-native.py --panel-source "$PANEL_SOURCE" "$out"
-esptool --chip esp32s3 image-info "$out/watcher.bin"
+esp run tools/native --panel-source "$PANEL_SOURCE" "$out"
 ```
 
-The first command checks the dependency pins against synthetic Git archives.
-The [builder](../tools/build-watcher-native.py) requires an empty destination.
-It checks entry points and native drivers, then uses the archived
+The first command tests dependency selection with synthetic Git archives.
+The [builder](../tools/native) requires an empty destination. It runs
+`esp deps native` to export the pinned SDK and BSP, checks entry points
+and native drivers, then uses the archived
 [BSP packer and verifier](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-flash.md#build-and-check-the-file)
-to produce a matched ELF and BIN. The final command inspects the BIN with
-standalone esptool. None opens a device port. Run the [BSP checks](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher.md#board-checks)
+to produce `watcher.elf` and `watcher.bin`. It checks the embedded panel
+stream in both files and prints the two SHA-256 digests. The build and
+checks run without esptool or device access.
+Run the [BSP checks](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher.md#board-checks)
 separately from the esp-bsp root.
 
 The [host tests](../tests/watcher-native/run.sh) include 24 application
@@ -97,9 +103,11 @@ Build both RAM probes offline with the same tools and panel input.
 
 ```bash
 out=$(mktemp -d)
-python3 tests/watcher-native/check-probes.py --panel-source "$PANEL_SOURCE" "$out"
+esp run tests/probes --panel-source "$PANEL_SOURCE" "$out"
 ```
 
+The [probe runner](../tests/probes) exercises simulated PSRAM faults on
+the host, then builds `psram.elf` and `mic.elf` in the empty destination.
 The [PSRAM probe](../examples/watcher-psram/main.blood) overwrites the whole
 mapped range. The [microphone probe](../examples/watcher-mic/main.blood)
 captures short blocks, reports levels and checks buffer clearing. Neither
@@ -116,6 +124,11 @@ and 32 MiB flash. PCB revision is unknown. The header requests DIO at
 40 MHz. Check model, wiring, flash, security state, authorization and
 serial identity on every device. Keep the 4 MiB QEMU files off hardware.
 
+For authorized device work, install esptool 5.7.0 separately.
+You can inspect a physical Watcher image offline with
+`esptool --chip esp32s3 image-info "$out/watcher.bin"`, where `out`
+points to the display build. This inspection reads only the file.
+
 Writing offset zero replaces the bootloader and disables the old OTA
 path. Never use this image as an application partition. Verify the image,
 sector range and ROM recovery path first. Keep the exact ELF, compare
@@ -131,7 +144,7 @@ The [power, memory, graphics and audio tests](watcher-validation.md)
 cover a later image. Keep both records distinct from a new build.
 
 On 2026-12-30 UTC one standard USB-powered Watcher was tested with the
-standalone toolchain above. Both builds were loaded into RAM first and
+standalone tools of that revision. Both builds were loaded into RAM first and
 then installed separately at offset zero. Each image matched its Flash
 readback byte for byte and was reproduced from the pinned SDK in a
 separate compiler cache without an IDF installation.

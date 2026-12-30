@@ -1,0 +1,6 @@
+Package {
+    name: "uart"
+    entry: "uart.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+    ffi: Ffi {}
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "native"
+    entry: "native.main"
+    caps: [.Fs, .Process, .Env, .Stdio]
+}

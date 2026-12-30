@@ -1,7 +1,0 @@
-Package {
-    name: "watcher_native"
-    caps: []
-    ffi: Ffi {
-        symbols: ["watcher_panel_fill", "ui_home", "ui_level", "ui_power", "watcher_panel_rect", "ui_mark"]
-    }
-}

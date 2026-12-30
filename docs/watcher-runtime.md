@@ -7,19 +7,21 @@ It never writes flash or enables the panel.
 
 ## Reproduce the check
 
-Follow the [standalone SDK setup](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools) and install the SDK's pinned
-ESP32-S3 QEMU. Run from the demos root with a sibling SDK checkout
-containing [the pin](../sdk.rev). The runtime check needs no BSP checkout
-or panel input.
+Follow the [host setup](../README.md#run-the-demo-tests-without-hardware)
+for Blood 0.0.27 and esp-tools. The target check also requires the
+[standalone SDK tools](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools)
+and the SDK's pinned ESP32-S3 QEMU. Run from the demos root with a sibling
+SDK checkout containing [the pin](../sdk.rev). The runtime check needs
+no BSP checkout or panel input.
 
 ```bash
 export ESP_BLOOD_ROOT="$PWD/../esp-hal"
-python3 tests/watcher-runtime/check.py --host
+esp run tests/watcher-runtime --host
 out=$(mktemp -d)
-python3 tests/watcher-runtime/check.py "$out"
+esp run tests/watcher-runtime "$out"
 ```
 
-Both commands use the pinned SDK archive. The [host test](../tests/watcher-runtime/host.c)
+Both commands use the pinned SDK archive. The [host test](../tests/watcher-runtime/host.blood)
 runs the same service code with simulated RAM and UART. It injects a
 serial failure and flips one bit in each task word in separate runs.
 The target check compares the QEMU UART stream byte for byte and checks

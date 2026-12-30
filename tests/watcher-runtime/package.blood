@@ -1,0 +1,5 @@
+Package {
+    name: "watcher_runtime"
+    src: "src"
+    caps: [.Env, .Fs, .Process, .Stdio]
+}

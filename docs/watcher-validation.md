@@ -1,12 +1,12 @@
 # Native Watcher hardware record
 
-**Historical bench record, 2026-12-30 UTC.** One standard SenseCAP Watcher
+**Bench record, 2026-12-30 UTC.** One standard SenseCAP Watcher
 with unknown PCB revision. The unit identified as ESP32-S3 QFN56 v0.2,
 40 MHz crystal, 32 MiB flash and embedded AP_3v3 octal memory.
 This record covers the direct ROM boot profile on that unit. Other
 revisions and the Watcher Plus remain unverified.
 
-The tested SDK still contained the BSP. The [current native build](native.md#build)
+The original tested SDK still contained the BSP. The [current native build](native.md#build)
 uses separate SDK and BSP pins. Moving the drivers does not constitute a
 new hardware test.
 
@@ -45,6 +45,27 @@ compiler cache had no ESP-IDF installation. Both the 50,720-byte ELF and
 The [offline inspection](https://github.com/esp-blood/esp-bsp/blob/main/docs/licensing.md#inspect-the-panel-data-in-a-native-image)
 also matched the ROM segments and found the packed stream exactly once
 in each file. No device write or new physical observation was involved.
+
+## Blood toolchain regression
+
+On 2026-12-30 UTC the [native build](native.md#build) used
+[esp-tools 7bb6dfe](https://github.com/esp-blood/esp-tools/commit/7bb6dfeaebfeb5834b9b21db3dcffcc7ac47825b),
+[esp-hal 1b13b20](https://github.com/esp-blood/esp-hal/commit/1b13b20d369b396948d9793f1534878d8561d77a)
+and [esp-bsp 6cf6909](https://github.com/esp-blood/esp-bsp/commit/6cf6909a5e2454ff585d4415a3441bd898e5267f).
+The Watcher application was unchanged from demos 193379f. The build ran
+on Apple Silicon with host Blood 0.0.27, the experimental Xtensa 0.0.25
+compiler and GCC 15.2.0. The build environment had no active ESP-IDF
+or esptool. The resulting ELF matched the original ELF byte for byte.
+
+Standalone esptool 5.7.0 read 29,888 bytes at offset zero from the same
+unit over USB. The readback matched every byte of the new BIN, including
+the digest. The Blood checker independently validated it against the ELF.
+There was no flash write. At 15:16 UTC a hardware reset produced
+`SPI_FAST_FLASH_BOOT`, entry `0x40378ca4`, 8,388,608 mapped bytes,
+408 panel steps, playback status 0, touch setup status 0 and PWM duty
+8,192 at 50%. The Blood UART recorder also checked a short live capture
+of four consecutive heartbeats after the readback. The reset did not
+remove power. No new endurance or cold-start result is claimed.
 
 ## On the board
 
@@ -116,7 +137,7 @@ bracketed each drawing call and excluded the power icon and serial output.
 The runs took place at 11:46:23–26 and 12:57:39. The [renderer](../examples/watcher-native/ui.blood)
 coalesces adjacent tiles. SPI3 sends repeated RGB565 words from the FIFO.
 Home draw calls fell from 5,356 to 102 as pixel writes rose from 169,744
-to 186,480 with an initial clear. The [host regression](../tests/watcher-native/graphics.c)
+to 186,480 with an initial clear. The [current host regression](../tests/watcher-native/graphics.blood)
 checks the earlier RGB565 pixel digest for the home screen and all 101
 brightness levels. It also exercises 17 power states, marker restoration
 and failed draws. The speed ratios apply to these drawing calls only.

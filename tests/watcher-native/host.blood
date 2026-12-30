@@ -1,0 +1,681 @@
+namespace watcher_native
+
+@derive(Copy, Eq)
+priv enum Scenario {
+    Wheel, Bus, BusRecovered, Init, Frame, Pwm, Redraw, TouchOffline, Touch,
+    ChimeFailed, Contact, HoldOn, HoldOff, HoldFailed, PowerLost, RawTimeout,
+    RawFailed, IconFailed, IconRedraw, ProbeFailed, MapFailed, BadRam, Retention, Stack,
+}
+
+// The scripted timer ends a normal run with capture error -20 after sample 18.
+priv struct Expected {
+    result: i32 = -1
+    terminal: i32 = -20
+    level: i32 = 50
+}
+
+priv fn run_scenario(mode: Scenario, expected: Expected) -> Host {
+    let host = Host { mode }
+    host.state.set(Trace { held: mode == .HoldOff })
+    let result = host.start()
+    let s = host.state.get()
+    assert result == expected.result
+    assert s.terminal == expected.terminal && s.level == expected.level
+    assert s.writes == 0 && s.reports == 0 && s.used == 0
+    if mode.wait_for_heartbeat() && expected.terminal == -20 { assert s.beats >= 2 }
+    host
+}
+
+test "bus failure stops boot after one failed recovery" {
+    let host = run_scenario(.Bus, result: -2, terminal: 0, level: 0)
+    assert host.state.get().bus_resets == 1
+}
+
+test "one successful recovery resumes startup" {
+    let host = run_scenario(.BusRecovered, .{})
+    assert host.state.get().bus_resets == 1
+}
+
+test "fatal ADC error stops startup before memory display or audio" {
+    let host = run_scenario(.RawFailed, result: -37, terminal: 0, level: 0)
+    let s = host.state.get()
+    assert s.raw_reads == 1 && s.commands == 0 && s.plays == 0 && !s.mapped
+}
+
+test "panel initialization stops on the third command" {
+    let host = run_scenario(.Init, terminal: -11, level: 0)
+    assert host.state.get().commands == 3
+}
+
+test "home frame failure leaves backlight off" {
+    let _ = run_scenario(.Frame, terminal: -14, level: 0)
+}
+
+test "initial power icon failure leaves backlight off" {
+    let _ = run_scenario(.IconFailed, terminal: -17, level: 0)
+}
+
+test "power icon redraw fails after one hold change" {
+    let host = run_scenario(.IconRedraw, terminal: -17)
+    assert host.state.get().hold_calls == 1
+}
+
+test "failed PWM update preserves previous level" {
+    let _ = run_scenario(.Pwm, terminal: -26)
+}
+
+test "failed slider redraw preserves applied level" {
+    let _ = run_scenario(.Redraw, terminal: -27, level: 51)
+}
+
+test "wheel and debounced press recover after a missed button sample" {
+    let host = run_scenario(.Wheel, .{})
+    let s = host.state.get()
+    assert s.sample == LAST_SAMPLE && s.edges == 4 && s.recoveries == 2
+    host.check_level(50)
+    assert s.mapped && s.ram_reads == 128 && s.ram_writes == 128
+    assert s.plays == 1 && s.hold_calls == 0
+}
+
+test "wheel works without a touch controller" {
+    let host = run_scenario(.TouchOffline, .{})
+    let s = host.state.get()
+    assert s.touch_init == 1 && s.touch_reads == 0 && s.edges == 4
+}
+
+test "touch drives slider and clipped markers across a read failure" {
+    let host = run_scenario(.Touch, .{})
+    let s = host.state.get()
+    assert s.touch_reads >= 18 && s.touch_reports == 2 && host.pixel(411, 411) == 0
+    host.check_level(50)
+    assert s.plays == 2
+}
+
+test "chime failure disables subsequent playback" {
+    let host = run_scenario(.ChimeFailed, .{})
+    let s = host.state.get()
+    assert s.audio_failed && s.plays == 1 && s.play_errors == 1
+}
+
+test "one sustained contact chimes once and preserves the power icon" {
+    let host = run_scenario(.Contact, .{})
+    assert host.state.get().plays == 2 && host.pixel(186, 354) == 0x9cd3
+}
+
+test "long press enables hold once and heartbeat refreshes all RAM pages" {
+    let host = run_scenario(.HoldOn, .{})
+    let s = host.state.get()
+    assert s.hold_calls == 1 && s.held && host.pixel(214, 361) == 0xffff
+    assert host.pixel(186, 354) == 0xfde0
+    assert s.ram_writes == 128 * (1 + s.beats)
+    assert s.ram_reads == 128 * (1 + 2 * s.beats)
+}
+
+test "long press disables existing hold and clears its dot" {
+    let host = run_scenario(.HoldOff, .{})
+    let s = host.state.get()
+    assert s.hold_calls == 1 && !s.held && host.pixel(214, 361) == 0
+    assert host.pixel(186, 354) == 0x07ed
+}
+
+test "failed hold change leaves the indicator off" {
+    let host = run_scenario(.HoldFailed, terminal: -47)
+    let s = host.state.get()
+    assert s.hold_calls == 1 && !s.held && host.pixel(214, 361) == 0
+}
+
+test "lost power status grays the battery and triggers bus recovery" {
+    let host = run_scenario(.PowerLost, .{})
+    assert host.pixel(186, 354) == 0x9cd3 && host.state.get().bus_resets > 0
+}
+
+test "battery ADC timeout is nonfatal and never retried" {
+    let host = run_scenario(.RawTimeout, .{})
+    assert host.state.get().raw_reads == 1
+}
+
+test "failed PSRAM probe prevents mapping or access" {
+    let host = run_scenario(.ProbeFailed, .{})
+    let s = host.state.get()
+    assert !s.mapped && s.ram_reads == 0 && s.ram_writes == 0
+}
+
+test "failed PSRAM map prevents access" {
+    let host = run_scenario(.MapFailed, .{})
+    let s = host.state.get()
+    assert !s.mapped && s.ram_reads == 0 && s.ram_writes == 0
+}
+
+test "PSRAM initialization stops on first readback mismatch" {
+    let host = run_scenario(.BadRam, .{})
+    assert host.state.get().ram_reads == 1
+}
+
+test "PSRAM retention failure stops page refreshes" {
+    let host = run_scenario(.Retention, .{})
+    assert host.state.get().ram_reads == 129
+}
+
+test "corrupt stack guard stops after the first complete heartbeat" {
+    let host = run_scenario(.Stack, terminal: -38)
+    assert host.state.get().beats == 1
+}
+
+@derive(Copy)
+priv struct Trace {
+    sample: i32 = -1
+    level: i32 = 0
+    commands: i32 = 0
+    terminal: i32 = 0
+    captures: i32 = 0
+    fields: [i32; 2] = [0i32; 2]
+    used: i32 = 0
+    edges: i32 = 0
+    recoveries: i32 = 0
+    touch_init: i32 = 0
+    touch_reads: i32 = 0
+    touch_reports: i32 = 0
+    windows: i32 = 0
+    audio_failed: bool = false
+    play_errors: i32 = 0
+    plays: i32 = 0
+    held: bool = false
+    hold_calls: i32 = 0
+    raw_reads: i32 = 0
+    battery_reads: i32 = 0
+    beats: i32 = 0
+    reports: i32 = 0
+    guard_reads: i32 = 0
+    mapped: bool = false
+    ram_reads: i32 = 0
+    ram_writes: i32 = 0
+    bus_resets: i32 = 0
+    time: u32 = 0
+    next_command: u32 = 0
+    next_touch: u32 = 0
+    writes: i32 = 0
+    pcm_sum: i32 = 0
+}
+
+priv fn words(count: i32, initial: u32) -> Vec<std.cell.Cell<u32>> {
+    let cells = Vec.new<std.cell.Cell<u32>>()
+    for _ in 0..count { cells.push(std.cell.Cell.new(initial)) }
+    cells
+}
+
+priv const PIXELS: i32 = 412 * 412
+
+priv struct Host {
+    mode: Scenario
+    state: std.cell.Cell<Trace> = std.cell.Cell.new(Trace {})
+    pixels: Vec<std.cell.Cell<u32>> = words(PIXELS, std.u32.MAX)
+    guard: Vec<std.cell.Cell<u32>> = words(2048, 0u32)
+    psram: Vec<std.cell.Cell<u32>> = words(128, 0u32)
+}
+
+priv fn Host.start(h: Host) -> i32 {
+    provide { Watcher(h) } { boot() }
+}
+
+priv fn Scenario.long_press(mode: Scenario) -> bool {
+    mode is .HoldOn | .HoldOff | .HoldFailed | .IconRedraw
+}
+
+priv fn Scenario.turn_wheel(mode: Scenario) -> bool {
+    mode is .Wheel | .TouchOffline | .Redraw | .Pwm
+}
+
+priv fn Scenario.wait_for_heartbeat(mode: Scenario) -> bool {
+    mode.long_press() || mode is .PowerLost | .ProbeFailed | .MapFailed | .BadRam | .Retention | .Stack
+}
+
+priv fn Host.pixel(h: Host, x: i32, y: i32) -> u32 {
+    h.pixels[(y * 412 + x).to_u64()].get()
+}
+
+priv fn Host.check_level(h: Host, percent: i32) {
+    let lit = 0i32
+    for x in 0i32..412i32 {
+        if h.pixel(x, 320) == 0xf92a { lit += 1 }
+    }
+    assert lit == 2 * percent
+}
+
+priv fn Host.check_home(h: Host) {
+    // FNV-1a over RGB565 words above the slider in the original 21a74e2 frame.
+    let artwork = 2166136261u32
+    for i in 0..PIXELS.to_u64() {
+        let pixel = h.pixels[i].get()
+        assert pixel <= 65535u32
+        if i < 320 * 412 {
+            artwork = std.u32.wrapping_mul(artwork ^ pixel, 16777619u32)
+        }
+    }
+    assert artwork == 0xba2cbba5u32 && h.state.get().windows < 200
+    assert h.pixel(205, 96) == 0xf92a && h.pixel(80, 176) == 0xffff
+    assert h.pixel(160, 280) == 0xf800 && h.pixel(200, 280) == 0x07e0 && h.pixel(240, 280) == 0x001f
+    h.check_level(50)
+}
+
+priv fn Host.paint(h: Host, x: i32, y: i32, w: i32, height: i32, color: i32, polls: i32) -> i32 {
+    let s = h.state.get()
+    assert s.commands == 408 && polls > 0
+    assert w > 0 && height > 0 && w <= 412 && height <= 412
+    assert x >= 0 && y >= 0 && x <= 412 - w && y <= 412 - height
+    assert color >= 0 && color <= 65535
+    s.windows += 1
+    h.state.set(s)
+    if h.mode == .Frame || (h.mode == .Redraw && y == 320 && s.level != 0) { return -8 }
+    if y >= 352 && (h.mode == .IconFailed || (h.mode == .IconRedraw && s.hold_calls > 0)) { return -8 }
+    for row in y..(y + height) {
+        for col in x..(x + w) { h.pixels[(row * 412 + col).to_u64()].set(color.to_u32()) }
+    }
+    0
+}
+
+// First sample seeds the phase. A read failure interrupts a sustained press.
+priv const LAST_SAMPLE: i32 = 18
+priv fn wheel_sample(i: i32) -> (i32, i32, i32) {
+    let samples: [(i32, i32, i32); 19] = [
+        (0, 0, 50), (2, 0, 51), (2, 0, 51), (-8, 1, 51), (0, 1, 50), (1, -8, 49),
+        (1, 1, 49), (1, 1, 49), (1, 1, 50), (0, 1, 51), (0, 0, 51), (0, 0, 51),
+        (0, 0, 51), (0, 1, 51), (0, 1, 51), (0, 1, 50), (0, 0, 50), (0, 0, 50),
+        (0, 0, 50),
+    ]
+    samples[i.to_u64()]
+}
+
+priv fn point(x: i32, y: i32) -> i32 { 1 + (y << 9) + x }
+
+priv fn Host.touch_sample(h: Host, n: i32) -> i32 {
+    if n == 1 { return point(343, 320) } // Wakeup must not set brightness.
+    if h.mode is .ChimeFailed | .Contact {
+        // Slide across the logo, lift, then touch the reserved power icon.
+        if n <= 5 { return point(200 + n, 96) }
+        if n == 10 { return point(214, 361) }
+        if n == 11 { assert h.pixel(214, 361) == 0 }
+        return 0
+    }
+    if h.mode != .Touch { return 0 }
+    // Inspect the previous frame. The marker expires after 100,000 ticks.
+    match n {
+        2 => {
+            assert h.state.get().level == 50
+            return point(205, 96)
+        }
+        3 => {
+            assert h.pixel(205, 96) == 0x07ff && h.pixel(205, 88) == 0x07ff
+            assert h.pixel(197, 96) == 0x07ff && h.pixel(197, 88) != 0x07ff
+        }
+        5 => { assert h.pixel(205, 96) == 0x07ff }
+        6 => {
+            assert h.pixel(205, 96) == 0xf92a
+            return -8
+        }
+        7 => {
+            assert h.state.get().level == 50
+            return point(68, 320)
+        }
+        9 => {
+            h.check_level(5)
+            return point(343, 320)
+        }
+        11 => {
+            h.check_level(100)
+            return point(122, 320)
+        }
+        13 => {
+            h.check_level(20)
+            return point(205, 320)
+        }
+        15 => {
+            h.check_level(50)
+            return point(411, 411)
+        }
+        16 => { assert h.pixel(411, 411) == 0x07ff }
+        _ => {}
+    }
+    0
+}
+
+// Read deadlines modulo 2^32, including the wrap during panel startup.
+priv fn due(now: u32, deadline: u32) -> bool {
+    std.u32.wrapping_sub(now, deadline) < 0x80000000u32
+}
+
+// memory.blood probes offset 0x100 in each 64 KiB page. The host only
+// indexes local buffers for these addresses and the reserved scratch ranges.
+priv const RAM_BASE: u32 = 0x3c000000u32
+priv const RAM_SIZE: i32 = 8388608
+priv const GUARD: u32 = 0x3fcc4000u32
+
+// Check each stereo frame as it arrives. The speaker may only consume a
+// complete six-block stream with zero DC sum and an empty descriptor.
+priv fn check_audio_word(i: i32, address: u32, value: u32) -> i32 {
+    if i >= 6120 {
+        assert i < 6123 && address == 0x3fcb6000u32 + (i - 6120).to_u32() * 4u32
+        assert value == 0
+        return 0
+    }
+    assert address == 0x3fcb0000u32 + i.to_u32() * 4u32
+    assert (value >> 16u32) == (value & 65535u32)
+    let sample = ((value & 65535u32) ^ 32768u32).to_i32() - 32768
+    let start = if i < 3060 { 1148 } else { 3188 }
+    let end = if i < 3060 { 2940 } else { 6004 }
+    if i < start || i >= end { assert sample == 0 }
+    assert sample >= -24576 && sample <= 24576
+    if i >= start + 128 && i <= end - 128 {
+        let width = if i < 3060 { 2 } else { 1 }
+        let phase = ((i - start) / width) % 16
+        if phase == 4 { assert sample == 24576 }
+        if phase == 12 { assert sample == -24576 }
+    }
+    sample
+}
+
+priv fn Trace.record(mut s: Trace, mode: Scenario, id: i32, value: i32) {
+    if id == 0 { assert value == 5301 }
+    if id == 23 || s.reports != 0 {
+        let heartbeat = [23i32, 30, 31, 33, 34, 35, 36, 38]
+        assert id == heartbeat[s.reports.to_u64()]
+        s.reports += 1
+        if id == 34 { assert value == s.beats }
+        if id == 35 && mode == .PowerLost { assert value == -8 }
+        if id == 36 {
+            let expected = match mode {
+                .ProbeFailed => -50
+                .MapFailed => -51
+                .BadRam => -2
+                .Retention => -1
+                _ => 0
+            }
+            assert value == expected
+        }
+        if id == 38 {
+            let guard = if mode == .Stack { -1 } else { 0 }
+            assert value == guard && s.guard_reads > 2048
+            s.beats += 1
+            s.reports = 0
+        }
+    }
+    if id == 22 {
+        assert value == 1 - s.edges % 2
+        s.edges += 1
+    }
+    if id == 25 {
+        let expected = if s.recoveries == 0 { -8 } else { 0 }
+        assert value == expected
+        s.recoveries += 1
+    }
+    if id == 42 {
+        let expected = if s.touch_reports == 0 { -8 } else { 0 }
+        assert value == expected
+        s.touch_reports += 1
+    }
+    if id == 46 && value < 0 {
+        assert s.audio_failed && value == -5
+        s.play_errors += 1
+    }
+    if id == 99 { s.terminal = value }
+}
+
+priv layer Watcher(h: view Host): Board, Panel, Clock, Console, Speaker, Ram {
+    fn start(divider: i32) -> i32 {
+        assert divider == 80
+        let s = h.state.get()
+        s.time = std.u32.MAX - 50000u32
+        h.state.set(s)
+        0
+    }
+
+    fn capture(polls: i32) -> i32 {
+        let s = h.state.get()
+        s.captures += 1
+        assert polls > 0 && s.captures < 100
+        let step = if s.sample >= 0 && h.mode.wait_for_heartbeat() { 350000u32 } else { 35000u32 }
+        s.time = std.u32.wrapping_add(s.time, step)
+        h.state.set(s)
+        if s.sample == LAST_SAMPLE { -8 } else { 0 }
+    }
+
+    fn ticks() -> u32 { h.state.get().time }
+
+    fn bus() -> i32 { if h.mode is .Bus | .BusRecovered { -8 } else { 0 } }
+
+    fn recover(polls: i32) -> i32 {
+        assert polls > 0 && (h.mode is .Bus | .BusRecovered | .PowerLost)
+        let s = h.state.get()
+        s.bus_resets += 1
+        h.state.set(s)
+        if h.mode == .Bus { -8 } else { 0 }
+    }
+
+    fn reg(addr: i32, index: i32, polls: i32) -> i32 {
+        // Watcher BSP board.blood, PCA9535 P1 latch and direction.
+        assert addr == 0x21 && (index == 3 || index == 7) && polls > 0
+        if index == 7 && h.state.get().held { 0xfb } else { 0xff }
+    }
+
+    fn battery(polls: i32) -> i32 {
+        assert polls > 0
+        let s = h.state.get()
+        s.battery_reads += 1
+        h.state.set(s)
+        match h.mode {
+            .PowerLost => if s.battery_reads == 1 { 3 } else { -8 }
+            .HoldOff => 5
+            .Contact => 0
+            _ => 11 // VBUS, CHRG and an independent fourth input.
+        }
+    }
+
+    fn raw(polls: i32) -> i32 {
+        let s = h.state.get()
+        s.raw_reads += 1
+        assert polls > 0 && s.raw_reads == 1
+        h.state.set(s)
+        match h.mode {
+            .RawFailed => -9
+            .RawTimeout => -2
+            _ => 1976
+        }
+    }
+
+    fn hold(enable: i32, polls: i32) -> i32 {
+        let s = h.state.get()
+        assert polls > 0 && h.mode.long_press() && s.sample >= 6
+        s.hold_calls += 1
+        let expected = if s.held { 0 } else { 1 }
+        assert enable == expected && s.hold_calls == 1
+        if h.mode != .HoldFailed { s.held = enable == 1 }
+        h.state.set(s)
+        if h.mode == .HoldFailed { -8 } else { 0 }
+    }
+
+    fn probe(polls: i32) -> i32 {
+        assert polls > 0 && !h.state.get().mapped
+        if h.mode == .ProbeFailed { -2 } else { RAM_SIZE }
+    }
+
+    fn map(bytes: i32, polls: i32) -> i32 {
+        let s = h.state.get()
+        assert bytes == RAM_SIZE && polls > 0 && !s.mapped && h.mode != .ProbeFailed
+        if h.mode == .MapFailed { return -2 }
+        s.mapped = true
+        h.state.set(s)
+        RAM_BASE.to_i32()
+    }
+
+    fn store(address: u32, value: u32) {
+        assert (address & 3u32) == 0
+        let s = h.state.get()
+        if address >= RAM_BASE && address < RAM_BASE + RAM_SIZE.to_u32() {
+            assert s.mapped && (address & 65535u32) == 0x100
+            s.ram_writes += 1
+            h.psram[(address - RAM_BASE) / 65536u32].set(value)
+        } else if address >= GUARD && address < GUARD + 8192u32 {
+            h.guard[(address - GUARD) / 4u32].set(value)
+        } else {
+            assert !s.audio_failed
+            s.pcm_sum += check_audio_word(s.writes, address, value)
+            s.writes += 1
+        }
+        h.state.set(s)
+    }
+
+    fn load(address: u32) -> u32 {
+        let s = h.state.get()
+        if address >= RAM_BASE && address < RAM_BASE + RAM_SIZE.to_u32() {
+            assert s.mapped && (address & 65535u32) == 0x100
+            s.ram_reads += 1
+            if h.mode == .BadRam || (h.mode == .Retention && s.sample >= 0) { s.mapped = false }
+            h.state.set(s)
+            let fault = if s.mapped { 0u32 } else { 1u32 }
+            return h.psram[(address - RAM_BASE) / 65536u32].get() ^ fault
+        }
+        if address >= GUARD && address < GUARD + 8192u32 {
+            assert (address & 3u32) == 0
+            s.guard_reads += 1
+            h.state.set(s)
+            if h.mode == .Stack && s.sample >= 0 { return 0u32 }
+            return h.guard[(address - GUARD) / 4u32].get()
+        }
+        assert address == 0x60019024u32 // LEDC_LSCH1_DUTY_R, ESP32-S3 soc/ledc_reg.h v6.0.2.
+        (s.level * 1024 / 100).to_u32() << 4u32
+    }
+
+    fn play(src: u32, blocks: i32, desc: u32, polls: i32) -> i32 {
+        assert src == 0x3fcb0000u32 && blocks == 6 && desc == 0x3fcb6000u32 && polls > 0
+        let s = h.state.get()
+        assert s.writes == 6123 && s.pcm_sum == 0 && !s.audio_failed
+        s.writes = 0
+        s.plays += 1
+        s.audio_failed = h.mode == .ChimeFailed
+        h.state.set(s)
+        if s.audio_failed { -5 } else { 0 }
+    }
+
+    fn button(polls: i32) -> i32 {
+        assert polls > 0 && h.mode != .Bus
+        let sample = h.state.get().sample
+        if sample < 0 { return 0 }
+        if h.mode.long_press() {
+            if sample <= 14 { return 1 }
+            return 0
+        }
+        if h.mode.turn_wheel() { wheel_sample(sample).1 } else { 0 }
+    }
+
+    fn wheel() -> i32 { 0 }
+
+    fn phase() -> i32 {
+        let s = h.state.get()
+        if h.mode.turn_wheel() {
+            if s.sample >= 0 { assert s.level == wheel_sample(s.sample).2 }
+            if s.sample == 2 { h.check_level(51) }
+            if s.sample == 6 { h.check_level(49) }
+        }
+        s.sample += 1
+        assert s.sample <= LAST_SAMPLE
+        h.state.set(s)
+        if h.mode.turn_wheel() { wheel_sample(s.sample).0 } else { 0 }
+    }
+
+    fn step(previous: i32, current: i32) -> i32 {
+        if (previous == 0 && current == 2) || (previous == 1 && current == 0) { return 1 }
+        assert (previous == 2 && current == 0) || (previous == 0 && current == 1)
+        -1
+    }
+
+    fn touch_init(polls: i32) -> i32 {
+        let s = h.state.get()
+        s.touch_init += 1
+        assert s.touch_init == 1 && s.level == 50 && polls > 0
+        s.next_touch = std.u32.wrapping_add(s.time, 50000u32)
+        h.state.set(s)
+        if h.mode == .TouchOffline { -8 } else { 0 }
+    }
+
+    fn touch(polls: i32) -> i32 {
+        let s = h.state.get()
+        assert s.touch_init == 1 && h.mode != .TouchOffline && polls > 0
+        assert due(s.time, s.next_touch)
+        s.touch_reads += 1
+        let delay = if s.touch_reads == 1 { 100000u32 } else { 3000u32 }
+        s.next_touch = std.u32.wrapping_add(s.time, delay)
+        h.state.set(s)
+        h.touch_sample(s.touch_reads)
+    }
+
+    fn power(polls: i32) -> i32 {
+        assert polls > 0
+        let s = h.state.get()
+        s.next_command = std.u32.wrapping_add(s.time, 50000u32)
+        h.state.set(s)
+        0
+    }
+
+    fn attach(polls: i32) -> i32 {
+        let s = h.state.get()
+        assert polls > 0 && due(s.time, s.next_command)
+        0
+    }
+
+    // Watcher panel guide and SPD2010 1.0.2 startup records.
+    fn count() -> i32 { 408 }
+
+    fn send(index: i32, polls: i32) -> i32 {
+        let s = h.state.get()
+        assert polls > 0 && index == s.commands && due(s.time, s.next_command)
+        s.commands += 1
+        let ms = if index == 0 { 20i32 } else if index == 405 { 120i32 } else { 0i32 }
+        s.next_command = std.u32.wrapping_add(s.time, ms.to_u32() * 1000u32)
+        h.state.set(s)
+        if h.mode == .Init && index == 2 { -8 } else { ms }
+    }
+
+    fn rect(x: i32, y: i32, w: i32, height: i32, color: i32, polls: i32) -> i32 {
+        h.paint(x, y, w, height, color, polls)
+    }
+
+    fn fill(x: i32, y: i32, w: i32, height: i32, color: i32, polls: i32) -> i32 {
+        assert w > 0 && height > 0 && w <= 32 && height <= 32 && w * height <= 32
+        h.paint(x, y, w, height, color, polls)
+    }
+
+    fn backlight() -> i32 { 0 }
+
+    fn level(percent: i32) -> i32 {
+        let s = h.state.get()
+        if s.sample < 0 {
+            assert percent == 50
+            h.check_home()
+        } else if h.mode == .Pwm { return -8 }
+        s.level = percent
+        h.state.set(s)
+        0
+    }
+
+    fn word(value: u32, count: i32, polls: i32) -> i32 {
+        assert value != 0 && count > 0 && polls > 0
+        0
+    }
+
+    fn decimal(value: i32, polls: i32) -> i32 {
+        let s = h.state.get()
+        assert polls > 0 && s.used < 2
+        s.fields[s.used.to_u64()] = value
+        s.used += 1
+        h.state.set(s)
+        0
+    }
+
+    fn end(polls: i32) -> i32 {
+        let s = h.state.get()
+        assert polls > 0 && s.used == 2
+        s.used = 0
+        s.record(h.mode, s.fields[0], s.fields[1])
+        h.state.set(s)
+        0
+    }
+}

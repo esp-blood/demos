@@ -1,0 +1,281 @@
+// Offline acceptance tests for the same executable, including its exit codes.
+namespace uart
+
+priv struct Suite { exe: str, path: str }
+
+priv fn invoke(exe: str, args: Vec<str>) -> std.sys.Output
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(exe)
+    cmd.args = args.clone()
+    cmd.timeout_ns = 5_000_000_000
+    std.sys.Process.run_status(cmd)?
+}
+
+priv fn check_file(s: Suite, data: str, args: Vec<str>, want: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.write_text(s.path, data)?
+    let answer = invoke(s.exe, args)?
+    if want == "" {
+        assert answer.status is .Code { code: 1 }
+        assert answer.stdout == "" && answer.stderr != ""
+    } else {
+        assert answer.status is .Code { code: 0 }
+        assert answer.stdout.contains(want) && answer.stderr == ""
+    }
+    answer.stdout
+}
+
+// Fixtures use ASCII only. Keep the first-match mutations distinct from global replacements.
+priv fn part(data: [u8], a: u64, b: u64) -> str {
+    std.text.from_utf8_lossy(data[a..b])
+}
+
+priv fn change(data: str, old: str, replacement: str) -> str {
+    let start = std.text.find(data, old) ?? data.len()
+    assert start < data.len()
+    "${part(data, 0, start)}$replacement${part(data, start + old.len(), data.len())}"
+}
+
+priv fn probe_fixture(s: Suite, kind: str, data: str, expected: str)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let _ = check_file(s, data, ["probe", kind.clone(), s.path.clone()], expected)?
+}
+
+priv fn probe_cases(s: Suite)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let ps: str = "WB# 0 5390\nWB# 90 8388608\nWB# 91 1006632960\n"
+    for phase in 92..96 {
+        for i in 1..9 { ps.push("WB# $phase $i\n") }
+    }
+    ps.push("WB# 97 2097152\n")
+    let rt = "WB# 0 6301\nWB# 1 3952\nWB# 2 0\nWB# 3 10000\nWB# 4 10000\nWB# 5 20000\nWB# 6 3952\nWB# 99 0\n"
+    let start: str = "WB# 0 6601\n"
+    for tag in [1u64, 2, 3, 4, 5, 6, 10, 11, 12, 7] { start.push("WB# $tag 0\n") }
+    let stop = "WB# 68 0\nWB# 99 6601\n"
+    let mic = start.clone()
+    let windows = Vec.new<str>()
+    for i in 0..12 {
+        let block = "WB# 60 $i\nWB# 61 65535\nWB# 62 1\nWB# 63 3584\nWB# 64 $i\nWB# 65 1023\nWB# 66 0\nWB# 67 255\n"
+        mic.push(block)
+        windows.push(block)
+    }
+    mic.push(stop)
+    for sample in [("psram", ps.clone(), "4194304"), ("runtime", rt.clone(), "20000"), ("mic", mic.clone(), "zero spans 0/12")] {
+        let kind = sample.0.clone()
+        let data = sample.1.clone()
+        let marker = part(data, 0, 11)
+        let six = "$marker$marker$marker$marker$marker$data"
+        probe_fixture(s, kind, data, sample.2)?
+        probe_fixture(s, kind, six.replace("\n", "\r\n"), sample.2)?
+        for bad in ["", "$marker$six", part(data, 11, data.len()), part(data, 0, data.len() - 1),
+                    "$data$data", "$data\n", "timestamp $data", change(data, "# ", "# 0"),
+                    change(data, "\n", "\r"), "${data}INVALID\n"] {
+            probe_fixture(s, kind, bad, "")?
+        }
+    }
+    for data in [ps.clone(), rt.replace("3 10000", "3 9999"), rt.replace("99 0", "99 -15")] {
+        probe_fixture(s, "runtime", data, "")?
+    }
+    for data in [ps.replace("94 8", "94 7"), ps.replace("95 6", "96 6"), ps.replace("8388608", "4194304")] {
+        probe_fixture(s, "psram", data, "")?
+    }
+    probe_fixture(s, "mic", mic.replace("65535", "0"), "zero spans 12/12")?
+    probe_fixture(s, "mic", change(mic, "65535", "0"), "zero spans 1/12")?
+    for data in ["$start$stop", mic.replace(windows[5], ""), mic.replace(windows[5], windows[4])] {
+        probe_fixture(s, "mic", data, "")?
+    }
+    for pair in [("61 65535", "61 -5"), ("61 65535", "61 65536"), ("62 1", "62 0"), ("63 3584", "63 3583"),
+                 ("64 0", "64 16"), ("65 1023", "65 1024"), ("66 0", "66 256"), ("67 255", "67 254"),
+                 ("67 255", "67 -2"), ("68 0", "68 -1"), ("99 6601", "99 0"), ("10 0", "10 -1")] {
+        probe_fixture(s, "mic", change(mic, pair.0, pair.1), "")?
+    }
+    let private_data: Vec<u8> = b"WB# 0 6301\nprivate-fixture\xff\n"
+    std.sys.Fs.write(s.path, private_data)?
+    let invalid = invoke(s.exe, ["probe", "runtime", s.path.clone()])?
+    assert invalid.status is .Code { code: 1 } && invalid.stdout == ""
+    assert !invalid.stderr.contains("private-fixture") && !invalid.stderr.contains(s.path)
+}
+
+// 2026-12-30 12:00:00 UTC. A full simulated day crosses midnight.
+priv fn sample_time(ms: u64) -> Stamp {
+    Stamp { utc: 1_798_632_000_000_000 + ms.to_i64() * 1000, ms }
+}
+
+priv fn event(ms: u64, payload: str) -> str {
+    "${prefix(sample_time(ms))}WB# $payload\n"
+}
+
+priv fn events(seq: u64) -> [str; 8] {
+    ["23 50", "30 255", "31 253", "33 8192", "34 $seq", "35 5", "36 0", "38 0"]
+}
+
+priv fn group(ms: u64, seq: u64) -> str {
+    let head = prefix(sample_time(ms))
+    let data: str = ""
+    for item in events(seq) { data.push("${head}WB# $item\n") }
+    data
+}
+
+priv fn short_run(s: Suite, data: str, ok: bool)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let _ = check_file(s, data, ["soak", s.path.clone(), "--seconds", "4"], if ok { "provisional" } else { "" })?
+}
+
+priv fn soak_cases(s: Suite)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let a = group(0, 65535)
+    let b = group(4000, 0)
+    assert b.starts_with("2026-12-30T12:00:04.000000Z 4000 ")
+    let changed = a.clone()
+    for item in ["22 1", "22 0", "43 318", "44 320", "21 99", "33 16208", "45 0", "46 0", "47 1", "47 0"] {
+        changed.push(event(700, item))
+    }
+    changed.push(b.replace("23 50", "23 99").replace("33 8192", "33 16208"))
+    short_run(s, changed, true)?
+    let _ = check_file(s, "$a$b", ["soak", s.path.clone()], "")?
+    for gap in [1849u64, 1850] { short_run(s, "$a${group(gap, 0)}${group(4000, 1)}", gap == 1850)? }
+    for gap in [6000u64, 6001] { short_run(s, "$a${group(gap, 0)}", gap == 6000)? }
+    for finish in [5000u64, 5001] {
+        let last = b.replace(event(4000, "38 0"), event(finish, "38 0"))
+        short_run(s, "$a$last", finish == 5000)?
+    }
+    for pair in [("2026-12-30", "2026-02-30"), ("Z 4000", "Z 3999"), ("12:00:04.000000", "12:00:03.999999"),
+                 ("30 255", "30 1"), ("31 253", "31 256"), ("35 5", "35 16"), ("35 5", "35 -1"),
+                 ("36 0", "36 1"), ("38 0", "38 1"), ("33 8192", "33 8191"), ("23 50", "23 101"),
+                 ("WB# 34 0", "WB# 35 0"), ("Z 4000", "Z 7000"), ("12:00:04.", "12:00:01.")] {
+        short_run(s, "$a${b.replace(pair.0, pair.1)}", false)?
+    }
+    let jump = b.replace("23 50", "23 51").replace("33 8192", "33 8352")
+    let reverse = event(5000, "22 0").replace("Z 5000", "Z 3")
+    for bad in ["", a.clone(), b.clone(), "$a${part(b, 0, b.len() - 1)}", "$a${part(b, 0, 40)}", "$a$a$b",
+                "$a${group(4000, 2)}", "$a${group(4000, 65536)}", "$a$jump", "$a${group(7000, 0)}",
+                "$a${group(1000, 0)}${group(5000, 1)}", "$a${event(2, "22 0")}${event(1, "22 1")}$b",
+                "$a$reverse$b", "$a$b${event(4200, "22 1")}", "${a}INVALID\n$b"] {
+        short_run(s, bad, false)?
+    }
+    for item in ["0 5301", "0 5202", "1 0", "20 1", "99 -45", "99 0", "25 -2", "26 -1", "27 -1", "42 -8", "24 1",
+                 "43 50", "44 30", "22 2", "37 0", "46 1", "47 2", "47 -1", "21 101", "21 -1", "33 0", "60 0", "33 8192!"] {
+        short_run(s, "$a${event(400, item)}$b", false)?
+    }
+    let day: str = ""
+    for i in 0u64..21600 { day.push(group(4000 * i, i)) }
+    let _ = check_file(s, day, ["soak", s.path.clone()], "")?
+    day.push(group(86400000, 21600))
+    let answer = check_file(s, day, ["soak", s.path.clone()], "21601")?
+    assert answer.contains("86400") && !answer.contains("provisional")
+}
+
+priv fn wire(seq: u64) -> str {
+    let data: str = ""
+    for item in events(seq) { data.push("WB# $item\r\n") }
+    data
+}
+
+priv fn feed_pipe(mut child: std.sys.IoChild, interrupt: bool)
+    needs { std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    child.write_all("WB# 38 0\r\n${wire(65535)}")?
+    let progress = std.bytes.Bytes.with_capacity(128)
+    let _ = child.read_stdout_within(mut progress, 5_000_000_000)?
+    assert std.text.from_utf8_lossy(progress).contains("heartbeats 1")
+    if interrupt {
+        let pid = child.pid()
+        assert pid > 0
+        try { std.sys.Process.kill(pid.to_u64(), std.sys.Signal.number(.Int))? }
+        catch { std.os.Errno { code } => fail std.sys.io_of(code, "") }
+        assert child.wait_within(3_000_000_000)? is .Some(.Code { code: 1 })
+        return
+    }
+    std.time.sleep(std.time.seconds(2))
+    child.write_all(wire(0))?
+}
+
+priv fn pipe_case(exe: str, dir: str)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let path = "$dir/pipe.log"
+    let cmd = std.sys.command(exe)
+    cmd.args = ["record", path.clone(), "--seconds", "1"]
+    cmd.timeout_ns = 9_000_000_000
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    try { feed_pipe(mut child, false)? } catch { err => { child.abort(); fail err } }
+    let out = child.close()?
+    assert out.status is .Code { code: 0 } && out.stderr == "" && out.stdout.contains("provisional")
+    assert (std.sys.Fs.stat(path)?.mode & 511) == 384
+    let data = std.sys.Fs.read_text(path)?
+    assert out.stdout.contains(std.enc.hex_32(std.crypto.sha256(data)))
+    assert data.split("\n").len() == 17 && !data.contains("\r")
+    let check = invoke(exe, ["soak", path.clone(), "--seconds", "1"])?
+    assert check.status is .Code { code: 0 }
+    assert invoke(exe, cmd.args)?.status is .Code { code: 1 }
+    assert std.sys.Fs.read_text(path)? == data
+    let early = "$dir/early.log"
+    for duration in ["0", "86401"] {
+        let bad = invoke(exe, ["record", early.clone(), "--seconds", duration.clone()])?
+        assert bad.status is .Code { code: 2 }
+        assert !std.sys.Fs.exists(early)?
+    }
+    let eof = invoke(exe, ["record", early.clone()])?
+    assert eof.status is .Code { code: 1 }
+    assert std.sys.Fs.read_text(early)? == "INVALID\n"
+    let interrupted = "$dir/interrupted.log"
+    cmd.args = ["record", interrupted.clone()]
+    let second = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    try { feed_pipe(mut second, true)? } catch { err => { second.abort(); fail err } }
+    let stopped = second.close()?
+    assert stopped.status is .Code { code: 1 } && !stopped.stdout.contains("SHA256")
+    assert std.sys.Fs.read_text(interrupted)?.ends_with("INVALID\n")
+}
+
+priv fn simulate(path: str, stream: Vec<(u64, str)>)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+    let fd = new_log(path)?
+    defer std.sys.Fs.close(move fd)?
+    errdefer invalidate(fd)
+    let rec = Recorder { deadline: 10000 }
+    for tick in stream {
+        if feed(mut rec, fd, sample_time(tick.0), tick.1, 4, false)? { return }
+    }
+    fail Problem { reason: "heartbeat timeout" }
+}
+
+priv fn recorder_cases(exe: str, dir: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem, std.Malformed } {
+    let a = wire(1)
+    let b = wire(2)
+    let split = "$dir/split.log"
+    let stream = Vec.new<(u64, str)>()
+    for i in 0..a.len() { stream.push((0, part(a, i, i + 1))) }
+    stream.push((4000, part(b, 0, 5)))
+    stream.push((4000, part(b, 5, b.len())))
+    simulate(split, stream)?
+    assert std.sys.Fs.read_text(split)? == "${group(0, 1)}${group(4000, 2)}"
+    assert invoke(exe, ["soak", split, "--seconds", "4"])?.status is .Code { code: 0 }
+
+    let cases: Vec<Vec<(u64, str)>> = [
+        [], [(0, "")], [(0, a.clone()), (100, "")], [(0, a.clone())], [(0, a.clone()), (4000, a.clone())],
+        [(0, a.clone()), (4000, "${b}WB# 99 -1\r\n")], [(0, a.clone()), (4000, "${b}WB")],
+        [(0, a.clone()), (1000, "WB# 0 5301\r\n")], [(0, "WB# 36 1\r\n")],
+        [(0, a.replace("\r", ""))], [(0, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")],
+        [(0, "bad\r\n")], [(10001, a.clone())], [(0, a.clone()), (6501, b.clone())],
+        [(0, a.clone()), (4000, part(b, 0, b.len() - 1)), (5001, "\n")],
+    ]
+    for i in 0..cases.len() {
+        let path = "$dir/bad$i.log"
+        let rejected = try { simulate(path, cases[i])?; false } catch { Problem { .. } => true, _ => ? }
+        assert rejected && std.sys.Fs.read_text(path)?.ends_with("INVALID\n")
+    }
+}
+
+priv fn fixtures(exe: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let tmp = std.r#test.TempDir.with_prefix("uart")?
+    defer tmp.close()?
+    let suite = Suite { exe: exe.clone(), path: tmp.join("trace")? }
+    probe_cases(suite)?
+    std.sys.Stdio.write_out("Synthetic PSRAM, microphone and runtime transcript checks passed\n")?
+    soak_cases(suite)?
+    std.sys.Stdio.write_out("Synthetic Watcher UART checks passed\n")?
+    recorder_cases(exe, tmp.path())?
+    pipe_case(exe, tmp.path())?
+    std.sys.Stdio.write_out("Recorder pipe, digest, permissions, no-clobber and fault checks passed\n")?
+}

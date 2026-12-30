@@ -1,0 +1,186 @@
+namespace watcher_native
+
+// The Watcher UI targets a 412 x 412 RGB565 panel. Seed the simulated
+// pixels with a non-black value so an incomplete clear stays visible.
+priv const SIDE: i32 = 412
+priv const PIXELS: u64 = 412u64 * 412u64
+
+priv struct Screen {
+    pixels: Vec<std.cell.Cell<u16>>,
+    calls: std.cell.Cell<i32> = std.cell.Cell.new(0i32),
+    fail_at: std.cell.Cell<i32> = std.cell.Cell.new(0i32),
+    writes: std.cell.Cell<i32> = std.cell.Cell.new(0i32),
+}
+
+priv fn Screen.new() -> Screen {
+    let pixels = Vec.with_capacity<std.cell.Cell<u16>>(PIXELS)
+    for _ in 0..PIXELS { pixels.push(std.cell.Cell.new(0x4747u16)) }
+    Screen { pixels }
+}
+
+priv fn Screen.paint(s: Screen, x: i32, y: i32, w: i32, h: i32, color: i32, polls: i32) -> i32 {
+    assert x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= SIDE && y + h <= SIDE
+    assert color >= 0 && color <= 65535 && polls == 65535
+    s.calls.set(s.calls.get() + 1)
+    if s.calls.get() == s.fail_at.get() { return -3 }
+    for j in y..(y + h) {
+        for i in x..(x + w) { s.pixels[(j * SIDE + i).to_u64()].set(color.to_u16()) }
+    }
+    s.writes.set(s.writes.get() + w * h)
+    0
+}
+
+priv layer SoftwarePanel(s: view Screen): Panel {
+    fn attach(polls: i32) -> i32 { assert false; -1 }
+    fn count() -> i32 { assert false; -1 }
+    fn send(index: i32, polls: i32) -> i32 { assert false; -1 }
+
+    fn rect(x: i32, y: i32, w: i32, h: i32, color: i32, polls: i32) -> i32 {
+        s.paint(x, y, w, h, color, polls)
+    }
+
+    fn fill(x: i32, y: i32, w: i32, h: i32, color: i32, polls: i32) -> i32 {
+        assert w * h <= 32
+        s.paint(x, y, w, h, color, polls)
+    }
+}
+
+priv fn Screen.at(s: Screen, x: i32, y: i32) -> u16 {
+    s.pixels[(y * SIDE + x).to_u64()].get()
+}
+
+priv fn Screen.snapshot(s: Screen) -> Vec<u16> {
+    let image = Vec.with_capacity<u16>(PIXELS)
+    for i in 0..PIXELS { image.push(s.pixels[i].get()) }
+    image
+}
+
+priv fn Screen.restore(s: Screen, image: [u16]) {
+    for i in 0..PIXELS { s.pixels[i].set(image[i]) }
+}
+
+priv fn Screen.check(s: Screen, image: [u16]) {
+    for i in 0..PIXELS { assert s.pixels[i].get() == image[i] }
+}
+
+priv fn Screen.hash_frame(s: Screen, mut hash: std.crypto.Sha256) {
+    let bytes = Vec.with_capacity<u8>(2u64 * PIXELS)
+    for i in 0..PIXELS { bytes.push_u16_le(s.pixels[i].get()) }
+    hash.update(bytes)
+}
+
+priv fn check_marker(x: i32, y: i32) needs { Panel } {
+    let point = 1 + (y << 9) + x
+    assert marker(point, true) == 0
+    assert marker(point, false) == 0
+}
+
+priv fn check_slider(s: Screen, percent: i32) {
+    for y in 320i32..326i32 {
+        for x in 68i32..344i32 {
+            let col = (x - 68) % 14
+            let segment = (x - 68) / 14
+            let lit = segment * 10 + col < 2 * percent
+            let color = if col >= 10 { 0u16 } else if lit { 0xf92au16 } else { 0x3187u16 }
+            assert s.at(x, y) == color
+        }
+    }
+}
+
+priv fn check_frames(s: Screen, mut hash: std.crypto.Sha256) needs { Panel } {
+    assert draw_level(-1) == -1 && draw_level(101) == -1 && s.calls.get() == 0
+    assert draw_home() == 0
+    let home_calls = s.calls.get()
+    assert home_calls <= 102 && s.writes.get() <= 186480
+    s.hash_frame(mut hash)
+
+    let level_calls: i32 = 0
+    for percent in 0i32..101i32 {
+        s.calls.set(0)
+        assert draw_level(percent) == 0 && s.calls.get() <= 21
+        if percent == 48 { level_calls = s.calls.get() }
+        s.hash_frame(mut hash)
+        check_slider(s, percent)
+    }
+
+    let saved = s.snapshot()
+    for row in 0i32..52i32 {
+        for col in 0i32..103i32 { check_marker(col * 4, row * 8) }
+    }
+    s.check(saved)
+
+    for i in 1i32..=level_calls {
+        s.calls.set(0)
+        s.fail_at.set(i)
+        assert draw_level(48) == -3 && s.calls.get() == i
+    }
+    for i in 1i32..=home_calls {
+        s.calls.set(0)
+        s.fail_at.set(i)
+        assert draw_home() == -3 && s.calls.get() == i
+    }
+}
+
+priv fn check_power(s: Screen) needs { Panel } {
+    let images = Vec.new<Vec<u16>>()
+    for flag in -1i32..16i32 {
+        assert draw_home() == 0 && draw_level(50) == 0
+        let saved = s.snapshot()
+        s.calls.set(0)
+        assert draw_power(flag) == 0
+        let windows = s.calls.get()
+        assert windows > 0 && windows <= 22
+        for y in 0i32..SIDE {
+            for x in 0i32..SIDE {
+                if x < 184 || x > 227 || y < 352 || y > 375 {
+                    assert s.at(x, y) == saved[(y * SIDE + x).to_u64()]
+                }
+            }
+        }
+        assert s.at(186, 354) != 0
+        images.push(s.snapshot())
+        for i in 1i32..=windows {
+            s.calls.set(0)
+            s.fail_at.set(i)
+            assert draw_power(flag) == -3 && s.calls.get() == i
+        }
+        s.fail_at.set(0)
+    }
+
+    // P1.5 is ignored. With USB absent, all charger states look alike.
+    for i in -1i32..16i32 {
+        for j in -1i32..16i32 {
+            let same = i == j || (i >= 0 && j >= 0 &&
+                ((i & 7) == (j & 7) || ((i & 1) == 0 && (j & 1) == 0)))
+            let a = (i + 1).to_u64()
+            let b = (j + 1).to_u64()
+            assert (images[a] == images[b]) == same
+            s.restore(images[a])
+            assert draw_power(j) == 0
+            s.check(images[b])
+            for row in 43i32..49i32 {
+                for col in 44i32..60i32 { check_marker(col * 4, row * 8) }
+            }
+            s.check(images[b])
+        }
+    }
+}
+
+priv fn frames(s: Screen) -> str {
+    let hash = std.crypto.Sha256.new()
+    provide { SoftwarePanel(s) } { check_frames(s, mut hash) }
+    std.enc.hex_32(hash.finish())
+}
+
+priv fn power_icons(s: Screen) {
+    provide { SoftwarePanel(s) } { check_power(s) }
+}
+
+test "home and all 101 slider frames match RGB565, marker restoration and fault budgets" {
+    // Home followed by levels 0..100 in little-endian order, captured at 21a74e2.
+    assert frames(Screen.new()) == "a8b47492f2a5e2fe38ca7d95ff6250d78a36a4ebb791ecd76b78889e766e920a"
+}
+
+test "all 17 power states redraw cleanly across transitions, markers and failed writes" {
+    power_icons(Screen.new())
+}

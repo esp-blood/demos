@@ -1,0 +1,104 @@
+namespace watcher_runtime
+
+priv struct Failed { step: str }
+
+priv fn run(program: str, args: [str], cwd: str)
+        needs { std.sys.Process } fails { Failed, std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.cwd = cwd.clone()
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    let status = std.sys.Process.run_status(cmd)?.status
+    if status != (std.sys.Exit.Code { code: 0 }) {
+        fail Failed { step: "$program ${args[0]} failed ($status)" }
+    }
+}
+
+priv fn esp(args: [str]) needs { std.sys.Process, std.sys.Env } fails { Failed, std.sys.IoError } {
+    run(std.sys.Env.var("ESP") ?? "esp", args, "")?
+}
+
+priv fn host(work: str, source: str)
+        needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { Failed, std.sys.IoError } {
+    let app = "$work/app"
+    let tests = "tests/watcher-runtime"
+    esp(["stage", source.clone(), app.clone(), "--tests", "$tests/host.blood",
+         "$work/sdk/esp-alloc/alloc_tests.blood", "$work/sdk/esp-rtos/scheduler_tests.blood"])?
+    std.sys.Fs.write("$app/transcript.blood", std.sys.Fs.read("$tests/src/transcript.blood")?)?
+
+    // Keep the real SDK services in their own namespaces. The test supplies
+    // just the UART and a single RAM arena shared across all four modules.
+    for name in ["esp-alloc", "esp-rtos", "esp-println"] {
+        let stage = "$work/$name"
+        esp(["stage", "$work/sdk/$name", stage.clone()])?
+        for file in std.sys.Fs.list(stage)? {
+            let leaf = file.name
+            if leaf.ends_with(".blood") && leaf != "package.blood" {
+                std.sys.Fs.rename("$stage/$leaf", "$app/$name-$leaf")?
+            }
+        }
+    }
+    let blood = std.sys.Env.var("BLOOD") ?? "blood"
+    run(blood, ["lint", "--db", "$work/db"], app)?
+    run(blood, ["test", "--engine", "native", "--db", "$work/db", "--no-color"], app)?
+}
+
+priv fn target(work: str, source: str, output: str)
+        needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Failed, std.sys.IoError } {
+    let build = "$work/probe"
+    esp(["build", "--sdk", "$work/sdk", "esp32s3", "watcher_runtime", source.clone(), build.clone(),
+         "--with", "esp-alloc", "--with", "esp-rtos", "--with", "esp-println"])?
+    let elf = "$build/image.elf"
+    esp(["qemu", elf.clone(), "$build/image.bin", "--expect", transcript(false)])?
+
+    // The flash image is disposable QEMU input. Retain only the verified ELF.
+    let path = "$output/ram.elf"
+    let data = std.sys.Fs.read(elf)?
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    errdefer { std.sys.Fs.remove(path) ?? () }
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, data)?
+    let digest = std.enc.hex_32(std.crypto.sha256(data))
+    std.sys.Stdio.write_out("$digest $path\n")?
+}
+
+priv fn check(mode: str) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio }
+        fails { Failed, std.sys.IoError } {
+    if mode != "--host" {
+        std.sys.Fs.make_dir_all(mode)?
+        let files = std.sys.Fs.list_lossless(mode)?
+        if files.entries.len() != 0 || files.invalid.len() != 0 {
+            fail Failed { step: "expected an empty output directory" }
+        }
+    }
+
+    let tmp = std.r#test.TempDir.with_prefix("watcher-runtime")?
+    defer tmp.close()?
+    let work = tmp.path()
+    let source = std.sys.Fs.resolve("examples/watcher-runtime")?
+    esp(["deps", "sdk", "$work/sdk"])?
+    if mode == "--host" {
+        host(work, source)?
+        std.sys.Stdio.write_out("Host passed two-task run, UART failure and eight single-word corruptions\n")?
+    } else {
+        target(work, source, mode)?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let mode = std.sys.Env.arg(0) ?? ""
+    if mode == "" || (mode.starts_with("-") && mode != "--host") || std.sys.Env.arg(1) is .Some(_) {
+        std.sys.Stdio.eprintln("usage: esp run tests/watcher-runtime (--host | OUT)")
+        return if mode == "-h" || mode == "--help" { 0 } else { 2 }
+    }
+    let error = try {
+        check(mode)?
+        return 0
+    } catch {
+        Failed { step } => step,
+        std.sys.IoError { path, kind } => "$path: $kind",
+    }
+    std.sys.Stdio.eprintln("watcher-runtime: $error")
+    1
+}

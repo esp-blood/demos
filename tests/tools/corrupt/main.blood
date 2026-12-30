@@ -1,0 +1,18 @@
+namespace corrupt
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: esp run tests/tools/corrupt <image-copy>")
+        return 2
+    }
+    let data = std.sys.Fs.read(args[0])?
+    if data.len() == 0 {
+        std.sys.Stdio.eprintln("corrupt: empty image")
+        return 1
+    }
+    let last = data.len() - 1
+    data[last] = data[last] ^ 1
+    std.sys.Fs.write(args[0], data)?
+    0
+}

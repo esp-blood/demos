@@ -1,0 +1,80 @@
+namespace uart
+
+priv struct Problem { reason: str }
+
+@derive(Copy)
+priv struct Event { code: i64, value: i64 }
+
+// All input stays as bytes until its record has passed the ASCII grammar.
+// Nineteen decimal digits always fit in a u64, including the monotonic field.
+priv fn decimal(d: [u8]) -> u64 fails { Problem } {
+    if d.len() == 0 || d.len() > 19 { fail Problem { reason: "wrong field width" } }
+    let n: u64 = 0
+    for c in d {
+        if c < '0' || c > '9' { fail Problem { reason: "expected decimal digits" } }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+priv fn parse_event(d: [u8]) -> Event fails { Problem } {
+    if d.len() < 7 || d.len() > 18 || std.bytes.cmp(d[..4], "WB# ") != .Equal {
+        fail Problem { reason: "malformed UART record" }
+    }
+    let space = d.find_byte(4, d.len(), ' ')
+    if space < 5 || space > 6 || (d[4] == '0' && space != 5) || space + 1 >= d.len() {
+        fail Problem { reason: "invalid event code" }
+    }
+    let negative = d[space + 1] == '-'
+    let start = if negative { space + 2 } else { space + 1 }
+    if start == d.len() || d.len() - start > 10 || (d[start] == '0' && (negative || start + 1 != d.len())) {
+        fail Problem { reason: "invalid event value" }
+    }
+    let code = decimal(d[4..space])?.to_i64()
+    let n = decimal(d[start..])?.to_i64()
+    Event { code, value: if negative { -n } else { n } }
+}
+
+@derive(Copy)
+priv struct Stamp {
+    utc: i64 = 0 // Microseconds since the Unix epoch
+    ms: u64 = 0 // Monotonic milliseconds
+}
+
+priv fn parse_stamp(d: [u8]) -> Stamp fails { Problem } {
+    if d.len() < 29 || d[4] != '-' || d[7] != '-' || d[10] != 'T' || d[13] != ':' ||
+       d[16] != ':' || d[19] != '.' || d[26] != 'Z' || d[27] != ' ' {
+        fail Problem { reason: "invalid timestamp" }
+    }
+    let y = decimal(d[..4])?.to_i32()
+    let m = decimal(d[5..7])?.to_u8()
+    let day = decimal(d[8..10])?.to_u8()
+    let h = decimal(d[11..13])?.to_i64()
+    let min = decimal(d[14..16])?.to_i64()
+    let sec = decimal(d[17..19])?.to_i64()
+    if y == 0 || m == 0 || m > 12 || day == 0 || day > 31 || h > 23 || min > 59 || sec > 59 {
+        fail Problem { reason: "invalid date or time" }
+    }
+    let date = try { std.time.date(y, std.time.Month(m), std.time.Day(day))? } catch {
+        std.Malformed { .. } => fail Problem { reason: "invalid calendar date" },
+    }
+    let seconds = std.time.days_from_civil(date) * 86400 + h * 3600 + min * 60 + sec
+    Stamp { utc: seconds * 1000000 + decimal(d[20..26])?.to_i64(), ms: decimal(d[28..])? }
+}
+
+priv fn padded(n: u64, width: u64) -> str {
+    let digits = "$n"
+    let out: str = ""
+    while out.len() + digits.len() < width { out.push("0") }
+    out.push(digits)
+    out
+}
+
+priv fn prefix(stamp: Stamp) -> str {
+    let dt = std.time.utc(std.time.Timestamp { ns: stamp.utc * 1000 })
+    let hour = padded(dt.time.hour.to_u64(), 2)
+    let minute = padded(dt.time.minute.to_u64(), 2)
+    let second = padded(dt.time.second.to_u64(), 2)
+    let micros = padded(dt.time.nano.to_u64() / 1000, 6)
+    "${dt.date}T$hour:$minute:$second.${micros}Z ${stamp.ms} "
+}

@@ -1,0 +1,159 @@
+namespace uart
+
+priv const DAY: u64 = 86400
+
+// examples/watcher-native/main.blood, interact()
+priv fn valid_event(e: Event) -> bool {
+    let maximum: i64 = match e.code {
+        21 | 23 => 100,
+        22 | 47 => 1,
+        30 | 31 => 255,
+        33 => 16384,
+        34 => 65535,
+        35 => 15,
+        36 | 38 | 45 | 46 => 0,
+        43 | 44 => 411,
+        _ => -1,
+    }
+    e.value >= 0 && e.value <= maximum
+}
+
+priv struct Soak {
+    started: bool = false
+    first: Stamp = Stamp {}
+    last: Stamp = Stamp {}
+    previous: Stamp = Stamp {}
+    expected: i64 = 23
+    last_code: i64 = -1
+    level: i64 = -1
+    sequence: i64 = -1
+    latch: i64 = -1
+    direction: i64 = -1
+    count: u64 = 0
+    max_gap_us: u64 = 0
+}
+
+priv fn heartbeat(mut s: Soak, now: Stamp, value: i64) fails { Problem } {
+    if s.started {
+        let us = (now.utc - s.last.utc).to_u64()
+        let ms = now.ms - s.last.ms
+        if us < 1850000 || us > 6000000 || ms < 1850 || ms > 6000 {
+            fail Problem { reason: "heartbeat outside the 1.85 to 6 second window" }
+        }
+        if us > s.max_gap_us { s.max_gap_us = us }
+        if ms * 1000 > s.max_gap_us { s.max_gap_us = ms * 1000 }
+        if s.level != value { fail Problem { reason: "unreported brightness change" } }
+    } else {
+        s.started = true
+        s.first = now
+    }
+    s.last = now
+    s.level = value
+}
+
+priv fn accept(mut s: Soak, now: Stamp, e: Event) fails { Problem } {
+    let code = e.code
+    if s.started && (now.utc < s.previous.utc || now.ms < s.previous.ms) {
+        fail Problem { reason: "clock moved backwards" }
+    }
+    if code == 0 { fail Problem { reason: "unexpected startup during soak" } }
+    if !valid_event(e) { fail Problem { reason: "unexpected event or failure at WB# $code" } }
+    if s.expected != 0 {
+        if code != s.expected { fail Problem { reason: "expected WB# ${s.expected}, received $code" } }
+    } else if !(code is 21 | 22 | 23 | 33 | 43 | 45 | 46 | 47) {
+        fail Problem { reason: "out-of-order WB# $code" }
+    }
+    match code {
+        23 => heartbeat(mut s, now, e.value)?,
+        30 | 31 => {
+            let initial = if code == 30 { s.latch } else { s.direction }
+            if initial != -1 && initial != e.value { fail Problem { reason: "initial expander snapshot changed" } }
+            if code == 30 { s.latch = e.value } else { s.direction = e.value }
+        },
+        34 => {
+            if s.sequence != -1 && e.value != (s.sequence + 1) % 65536 {
+                fail Problem { reason: "heartbeat sequence discontinuity" }
+            }
+            s.sequence = e.value
+        },
+        38 => {
+            if now.utc - s.last.utc > 1000000 || now.ms - s.last.ms > 1000 {
+                fail Problem { reason: "incomplete heartbeat within one second" }
+            }
+            s.count += 1
+        },
+        21 => { s.level = e.value },
+        33 if e.value != (s.level * 1024 / 100) * 16 => fail Problem { reason: "duty disagrees with the requested brightness" },
+        _ => (),
+    }
+    s.expected = match code {
+        23 => 30, 30 => 31, 31 => 33, 33 if s.expected == 33 => 34,
+        34 => 35, 35 => 36, 36 => 38, 43 => 44, _ => 0,
+    }
+    s.previous = now
+    s.last_code = code
+}
+
+priv fn soak_line(mut s: Soak, line: [u8]) fails { Problem } {
+    if line.len() < 37 { fail Problem { reason: "invalid or truncated UART record" } }
+    let split = line.find_byte(28, line.len(), ' ')
+    if split == line.len() { fail Problem { reason: "missing timestamp" } }
+    accept(mut s, parse_stamp(line[..split])?, parse_event(line[split + 1..])?)?
+}
+
+priv fn elapsed_us(s: Soak) -> u64 {
+    // Each accepted monotonic gap is bounded by six seconds. Clamp before
+    // multiplying so a 19-digit absolute monotonic reading cannot overflow.
+    let utc = (s.last.utc - s.first.utc).to_u64()
+    let ms = s.last.ms - s.first.ms
+    if ms > utc / 1000 { utc } else { ms * 1000 }
+}
+
+priv fn seconds_text(us: u64) -> str {
+    let ms = (us + 500) / 1000
+    "${ms / 1000}.${padded(ms % 1000, 3)}"
+}
+
+priv fn soak_result(s: Soak, seconds: u64) -> str fails { Problem } {
+    if s.last_code != 38 { fail Problem { reason: "capture must end at WB# 38" } }
+    let elapsed = elapsed_us(s)
+    if elapsed / 1000000 < seconds {
+        fail Problem { reason: "short run, ${seconds_text(elapsed)} of $seconds seconds" }
+    }
+    let label = if seconds < DAY { "provisional" } else { "24h" }
+    "$label UART continuity passed, ${s.count} heartbeats, ${seconds_text(elapsed)} s, maximum gap ${seconds_text(s.max_gap_us)} s"
+}
+
+// Stream the transcript. No record exceeds 28 + 19 + 1 + 18 bytes before LF.
+priv fn check_trace(kind: str, path: str, seconds: u64) -> str
+    needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+    defer std.sys.Fs.close(move fd)?
+    if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { fail Problem { reason: "expected a regular file" } }
+    let data = std.bytes.Bytes.with_capacity(65536)
+    let soak = Soak {}
+    let probe = Probe {}
+    let n: u64 = 1
+    try {
+        while std.sys.Fs.read_some(fd, mut data)? > 0 {
+            let start: u64 = 0
+            let d = data.view_of()
+            while start < d.len() {
+                let end = d.find_byte(start, d.len(), '\n')
+                if end - start > 66 { fail Problem { reason: "overlong UART record" } }
+                if end == d.len() { break }
+                if kind == "soak" { soak_line(mut soak, d[start..end])? }
+                else { probe_line(mut probe, kind, d[start..end])? }
+                n += 1
+                start = end + 1
+            }
+            data.consume(start)
+        }
+        if data.len() != 0 { fail Problem { reason: "truncated UART record" } }
+        n -= 1
+        if kind == "soak" { soak_result(soak, seconds)? } else { probe_result(probe, kind)? }
+    } catch {
+        Problem { reason } => fail Problem { reason: "line $n, $reason" },
+        _ => ?,
+    }
+}

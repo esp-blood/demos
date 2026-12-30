@@ -16,9 +16,11 @@ the reason, risk, and migration path for a breaking change. For example,
 fix(build): reject an incomplete library before linking
 ```
 
-Enable the local check with `git config --local core.hooksPath .githooks`.
-It checks the envelope and rejects Han characters. Review the language and mood
-manually. Keep one intent per commit. Include a scope for a package change.
+Follow the [host setup](README.md#run-the-demo-tests-without-hardware)
+and enable the local check with `git config --local core.hooksPath .githooks`.
+The hook runs `esp commit` to check the envelope and reject Han characters.
+Review the language and mood manually. Keep one intent per commit.
+Include a scope for a package change.
 
 ## Review
 

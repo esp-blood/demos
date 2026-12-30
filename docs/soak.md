@@ -1,9 +1,11 @@
 # Check a Watcher UART soak
 
 Use the [native application](../examples/watcher-native/main.blood) with its
-matching [firmware and board record](native.md). Both Python 3.12 tools run
-without serial libraries. The recorder reads standard input on POSIX hosts.
-The checker reads a local file. Neither tool opens or resets a serial port.
+matching [firmware and board record](native.md). Follow the
+[host setup](../README.md#run-the-demo-tests-without-hardware) and run the
+[Blood UART tool](../tools/uart) from the demos root. The recorder reads
+standard input on POSIX hosts. The checker reads a regular file. Neither
+opens or resets a serial port.
 
 ## Record one run
 
@@ -12,7 +14,7 @@ The checker reads a local file. Neither tool opens or resets a serial port.
    unknown revision. Verify startup separately before starting the timer.
 2. Keep a single monitor connected. Start a new file at the first complete
    `WB# 23` record. For each received line, prepend UTC with six fractional
-   digits and the host's `time.monotonic_ns() // 1_000_000` value. Write
+   digits and the host's monotonic clock in whole milliseconds. Write
    single spaces, ASCII and a final LF. A sample record follows.
 
    ```text
@@ -27,16 +29,24 @@ The checker reads a local file. Neither tool opens or resets a serial port.
 
 ### Capture a live feed
 
+Before starting the monitor, run the synthetic checks offline. This also
+builds and caches the recorder so the feed cannot back up during its
+first compilation. Synthetic input provides no board evidence.
+
+```bash
+esp run tools/uart test
+```
+
 Use an existing trusted passive monitor configured for raw 115200 8N1.
 It must forward every byte immediately, preserve CRLF, and close the feed
 on disconnect. Disable timestamp prefixes, line editing, buffering and
 automatic reconnects. Start after startup at a record boundary. Set
 `TRACE` to a new private file path outside the checkout. Pipe the live
-monitor's output to this [recorder](../tools/record-watcher-soak.py)
+monitor's output to this [recorder](../tools/uart/record.blood)
 on standard input.
 
 ```bash
-python3 tools/record-watcher-soak.py "$TRACE"
+esp run tools/uart record "$TRACE"
 ```
 
 The recorder creates a file with mode 0600 and refuses to overwrite it.
@@ -54,18 +64,11 @@ establish live board behavior.
 Set `TRACE` to the capture path. Run the checker from the demo checkout.
 
 ```bash
-python3 tools/check-watcher-soak.py "$TRACE"
+esp run tools/uart soak "$TRACE"
 ```
 
-For a short rehearsal, add `--seconds 60` to both commands. A duration
-below one day yields a provisional result. Exercise the recorder and
-checker offline with the following synthetic tests. These tests provide
-no board evidence.
-
-```bash
-python3 tests/tools/record-watcher-soak.py
-python3 tests/tools/check-watcher-soak.py
-```
+For a short rehearsal, add `--seconds 60` to both `record` and `soak`.
+A duration below one day yields a provisional result.
 
 ## Interpret the result
 
@@ -75,7 +78,7 @@ The checker expects each heartbeat in this order.
 | --- | --- |
 | 23 | Brightness of 0 to 100 percent, consistent with updates |
 | 30, 31 | Unchanged initial expander latch and direction bytes |
-| 33 | Raw PWM duty equal to `(percent * 1024 // 100) << 4` |
+| 33 | Raw PWM duty equal to `floor(percent × 1024 / 100) × 16` |
 | 34 | Sequence incremented by one modulo 65,536 |
 | 35 | Power flags in the range 0 to 15 |
 | 36, 38 | Memory check and stack guard both report zero |

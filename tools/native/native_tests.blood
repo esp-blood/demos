@@ -1,0 +1,32 @@
+namespace native
+
+test "the display image keeps its application, board and driver entries only" {
+    let listing = ""
+    for name in DISPLAY_ENTRIES {
+        listing = "$listing  40370000 T $name\n"
+    }
+    check_display(listing)?
+    assert (try check_display("40370000 T _start\n")).is_err()
+    assert (try check_display("${listing}40370000 T watcher_mic_level\n")).is_err()
+    assert (try check_display("${listing}40370000 T xPortStartScheduler\n")).is_err()
+    check_display("${listing}40370000 T watcher_mic_level_extra\n")?
+}
+
+test "RAM probes require the correct path and exclude the speaker and IDF" {
+    let listing = "  00000000 T esp32s3_psram_map\n"
+    check_probe(listing, "esp32s3_psram_map")?
+    assert (try check_probe(listing, "watcher_mic_level")).is_err()
+    assert (try check_probe("${listing}00000000 T app_main", "esp32s3_psram_map")).is_err()
+    assert (try check_probe("${listing}00000000 T watcher_speaker_play", "esp32s3_psram_map")).is_err()
+}
+
+test "panel source is required, accepted on either side of the output path" {
+    let cfg = parse(["--panel-source", "a b.c", "my out"])?
+    assert cfg.panel == "a b.c" && cfg.output == "my out" && !cfg.probes
+    let other = parse(["--ram-probes", "out", "--panel-source=file.c"])?
+    assert other.panel == "file.c" && other.output == "out" && other.probes
+    assert (try parse(["out"])).is_err()
+    assert (try parse(["--panel-source", "file.c"])).is_err()
+    assert (try parse(["--panel-source", "file.c", "out", "extra"])).is_err()
+    assert (try parse(["--other", "file.c", "out"])).is_err()
+}

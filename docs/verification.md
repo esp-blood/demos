@@ -14,8 +14,8 @@ used Xtensa GCC 15.2.0. Both fresh ELF and BIN pairs passed the verifier
 and its fixtures rejected ten modified or mismatched cases. The Blood
 control used [esp-hal 697bf53](https://github.com/esp-blood/esp-hal/commit/697bf53a742259561ab062e4d685f9fb460680bb)
 and the adapter from [esp-idf a6d65f7](https://github.com/esp-blood/esp-idf/commit/a6d65f7f1b05813b0543a74c73852b70b06e9ac6).
-The subsequent documentation update in [idf.rev](../idf.rev) preserves
-the exact `blood.cmake` bytes. No control firmware was flashed.
+The subsequent documentation update in [esp-idf 2c74f89](https://github.com/esp-blood/esp-idf/commit/2c74f894298e417379c3b199959d5fe4a56e0cc0)
+preserved the exact `blood.cmake` bytes. No control firmware was flashed.
 The following records predate this repository split.
 
 ## Control rebuild for the native Watcher tests

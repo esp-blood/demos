@@ -63,6 +63,10 @@ no usable image.
 
 Use the absolute run directories printed by the driver. To activate IDF in Bash
 with a custom cache, follow the [activation guide](https://github.com/esp-blood/esp-idf/blob/main/docs/build.md#activate-and-check-the-environment).
+For the [damaged-image fixture](../tests/tools/corrupt), use the
+[host setup](../README.md#run-the-demo-tests-without-hardware) to put
+`esp` on `PATH` and select host Blood 0.0.27. You can also set `ESP`
+to the launcher's absolute path.
 
 ```bash
 source "${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}/idf/env.sh"
@@ -73,8 +77,7 @@ source "${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}/idf/env.sh"
 Set `BASELINE_RUN` and `BLOOD_RUN` before running these commands. The verifier
 refreshes the two text reports in its workspace. The negative tests use
 disposable copies. They cover swapped build modes, a missing entry, a stray C
-reference object,
-missing or inconsistent map records, lock drift, missing stack settings, a
-damaged image, and a valid image paired with the wrong ELF.
+reference object, missing or inconsistent map records, lock drift, missing
+stack settings, a damaged image, and a valid image paired with the wrong ELF.
 No command above opens a serial port. Follow the [hardware procedure](hardware.md)
 for any board operation.

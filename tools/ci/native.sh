@@ -3,14 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 unset IDF_PATH IDF_TOOLS_PATH IDF_PYTHON_ENV_PATH
-tools=${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}/standalone
-export PATH="$tools/xtensa-esp-elf/bin:$tools/qemu/bin:$tools/esptool/bin:$PATH"
+cache=${ESP_BLOOD_CACHE:-$HOME/Library/Caches/esp-blood-dev}
+export ESP=${ESP:-$PWD/../esp-tools/bin/esp}
+export BLOOD="$cache/blood-host/blood" BLOOD_OFFLINE=1
+export PATH="${ESP%/*}:$cache/blood-host:$cache/standalone/xtensa-esp-elf/bin:$cache/standalone/qemu/bin:$PATH"
+
 : "${PANEL_SOURCE:?set PANEL_SOURCE to the pinned Espressif panel file}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ./tools/watcher.sh host
 ./tests/watcher-native/run.sh
-python3 tests/watcher-runtime/check.py --host
-python3 tests/watcher-runtime/check.py "$work/runtime"
-python3 tests/watcher-native/check-probes.py --panel-source "$PANEL_SOURCE" "$work/probes"
-python3 tools/build-watcher-native.py --panel-source "$PANEL_SOURCE" "$work/native"
+"$ESP" run tests/watcher-runtime --host
+"$ESP" run tests/watcher-runtime "$work/runtime"
+"$ESP" run tests/probes --panel-source "$PANEL_SOURCE" "$work/probes"
+"$ESP" run tools/native --panel-source "$PANEL_SOURCE" "$work/native"

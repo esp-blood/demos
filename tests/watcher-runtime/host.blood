@@ -1,0 +1,98 @@
+namespace watcher_runtime
+
+// Synthetic data address in esp-rt/esp32s3/ram.ld. esp-alloc/region.S
+// reserves 4 KiB. The 144-byte map and 80-byte task table precede the cells.
+priv const BASE: u32 = 0x3fca9000u32
+priv const ONE: u32 = BASE + 144u32 + 80u32
+
+priv fn index(address: u32) -> u64 {
+    assert address >= BASE && address < BASE + 4096u32 && (address & 3u32) == 0
+    ((address - BASE) >> 2u32).to_u64()
+}
+
+priv layer Arena(words: Vec<std.cell.Cell<u32>>, corrupt: u32): Ram {
+    fn load(address: u32) -> u32 { words[index(address)].get() }
+
+    fn store(address: u32, value: u32) {
+        words[index(address)].set(value)
+        // On task one's 42nd update, damage it or the suspended task.
+        if corrupt != 0 && address == ONE + 8u32 && value == ~42u32 {
+            let i = index(corrupt)
+            words[i].set(words[i].get() ^ 1u32)
+        }
+    }
+}
+
+priv layer HeapRam: esp_alloc.Mmio needs { Ram } {
+    fn load(address: u32) -> u32 { Ram.load(address) }
+    fn store(address: u32, value: u32) { Ram.store(address, value) }
+}
+
+priv layer TaskRam: esp_rtos.Mmio needs { Ram } {
+    fn load(address: u32) -> u32 { Ram.load(address) }
+    fn store(address: u32, value: u32) { Ram.store(address, value) }
+}
+
+priv layer Allocator: Heap needs { esp_alloc.Mmio } {
+    fn base() -> u32 { BASE }
+    fn init(base: u32, bytes: u32) -> i32 { esp_alloc.init(base, bytes) }
+    fn take(base: u32, bytes: u32, align: u32) -> u32 { esp_alloc.take(base, bytes, align) }
+    fn release(base: u32, ptr: u32) -> i32 { esp_alloc.release(base, ptr) }
+}
+
+priv layer Scheduler: Tasks needs { esp_rtos.Mmio } {
+    fn init(base: u32) -> i32 { esp_rtos.init(base) }
+    fn spawn(base: u32, id: i32) -> i32 { esp_rtos.spawn(base, id) }
+    fn dispatch(base: u32, now: u32) -> i32 { esp_rtos.dispatch(base, now) }
+    fn pause(base: u32, id: i32) -> i32 { esp_rtos.relinquish(base, id) }
+    fn finish(base: u32, id: i32) -> i32 { esp_rtos.finish(base, id) }
+}
+
+priv layer Printer: Console needs { esp_println.Console } {
+    fn word(value: u32, count: i32, polls: i32) -> i32 { esp_println.word(value, count, polls) }
+    fn decimal(value: i32, polls: i32) -> i32 { esp_println.decimal(value, polls) }
+    fn end(polls: i32) -> i32 { esp_println.end(polls) }
+}
+
+priv layer Uart(expected: str, writes: std.cell.Cell<u64>): esp_println.Console {
+    fn write(byte: i32, polls: i32) -> i32 {
+        assert byte >= 0 && byte <= 255 && polls > 0
+        let i = writes.get()
+        writes.set(i + 1)
+        if expected.len() == 0 { return -2 }
+        assert i < expected.len() && expected.byte(i).to_i32() == byte
+        0
+    }
+
+    fn flush(polls: i32) -> i32 {
+        assert polls > 0
+        0
+    }
+}
+
+priv fn run(words: Vec<std.cell.Cell<u32>>, writes: std.cell.Cell<u64>, corrupt: u32,
+            expected: str, result: i32) {
+    provide { Arena(words, corrupt), HeapRam, TaskRam, Allocator, Scheduler,
+              Uart(expected, writes), Printer } {
+        assert boot() == result
+    }
+    assert writes.get() == (if expected.len() == 0 { 1u64 } else { expected.len() })
+}
+
+priv fn probe(corrupt: u32, expected: str, result: i32) {
+    let words = Vec.new<std.cell.Cell<u32>>()
+    for _ in 0..1024 { words.push(std.cell.Cell.new(0xa5a5a5a5u32)) }
+    run(words, std.cell.Cell.new(0u64), corrupt, expected, result)
+}
+
+test "UART failure aborts the first marker" {
+    probe(0u32, "", -16)
+}
+
+test "corruption in any running or suspended task word is reported" {
+    for i in 0u32..8u32 { probe(ONE + 4u32 * i, "${transcript(true)}\r\n", -10) }
+}
+
+test "two tasks complete and release the whole arena" {
+    probe(0u32, "${transcript(false)}\r\n", 0)
+}
