@@ -27,13 +27,15 @@ tests dependency selection with `esp deps test`.
 ## Native checks
 
 Choose **CI** and **Run workflow**, select `main`, and enable **native**.
-This job uses a macOS 15 ARM64 runner. It checks out
+After the offline checks pass, the macOS 15 ARM64 job tests the commit
+that was on `main` when you started the run. It checks out
 [esp-hal](https://github.com/esp-blood/esp-hal) at [sdk.rev](../sdk.rev),
 [esp-bsp](https://github.com/esp-blood/esp-bsp) at [bsp.rev](../bsp.rev),
 and [esp-tools](https://github.com/esp-blood/esp-tools) at the SDK's
-`tools.rev`. For private dependencies, set the `ESP_BLOOD_READ` Actions
-secret to a token with read-only contents access to those repositories.
-Checkout does not persist credentials.
+`tools.rev`.
+
+The job uses the built-in read-only token to fetch the pinned public
+sources. No custom secret is required. Checkout does not persist credentials.
 
 To run locally, check out those revisions in `../esp-hal`, `../esp-bsp`,
 and `../esp-tools`. Use Apple Silicon macOS with Xcode command line tools,

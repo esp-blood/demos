@@ -1,14 +1,8 @@
 # Source and distribution review
 
-[Private terms](../LICENSE.md) remain in effect for this candidate.
-The proposed choice for original work follows
-[esp-rs/esp-hal](https://github.com/esp-rs/esp-hal/blob/2332dba50b78db7cb5c64eeecbde4b3560f188e5/esp-hal/Cargo.toml).
-Both [MIT](../LICENSE-MIT) and [Apache-2.0](../LICENSE-APACHE) texts are staged.
-Use the [source inventory](../THIRD_PARTY.md) for third-party inputs.
-Check authorship, rights, change notices and any additional terms before
-the owner approves a public grant. Exclude unresolved material. Review
-history separately from a clean source archive. Binary distribution needs
-a separate review of tool runtimes, linked objects and embedded data.
+See [licensing](../LICENSE.md) and the [source inventory](../THIRD_PARTY.md).
+Keep attribution and notices for third-party inputs. Binary distribution
+requires a separate review of tool runtimes, linked objects and embedded data.
 
 | Input | Use and review |
 | --- | --- |
@@ -37,13 +31,9 @@ for each ELF and BIN. A standalone link still embeds the 2,856-byte panel
 stream. Include the Espressif attribution and change notice in any
 approved distribution. Review the artwork and compiler runtime separately.
 
-## Private review on 2026-12-30
+## Project branding
 
-A local scan through [SDK 02b4f2a](https://github.com/esp-blood/esp-blood/commit/02b4f2a59220a134e028561462a388cb69b817db)
-and [demos f217f0c](https://github.com/esp-blood/demos/commit/f217f0c7c91e8fa35e00d805b30bbd948f0f10a2)
-checked 322 and 105 reachable file blobs respectively. It found no matches
-for the selected private path, device port, key header, access-token or
-build-artifact patterns. The only binary blob in each history was the
-shared README artwork. This limited screen leaves metadata, complete
-history review, asset rights, compiler notices and contributor permissions
-open. The packed panel data is present in both [verified files](watcher-validation.md#reproduce-the-image).
+The circuit drop in earlier README revisions was generated for esp-blood
+and is used as the organization avatar. Branding is separate from the
+[source license](../LICENSE.md). The source release does not bundle the
+former README image.

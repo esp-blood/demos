@@ -222,7 +222,7 @@ download of the SPD2010 input matched the hash above. The clean local
 rebuild reused installed tools. A complete first-time setup on a second
 machine remains unverified.
 
-Publication requires explicit owner approval. See the [license review](licensing.md)
+For source distribution, see the [license review](licensing.md)
 and the [source preview scope](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#source-preview).
 [Hardware qualification targets](https://github.com/esp-blood/esp-bsp/blob/main/docs/qualification.md#hardware-qualification)
 are separate. Do not claim revision-specific reliability, 100 cold starts,

@@ -1,41 +1,40 @@
-# esp-blood demos
+# esp-blood demos · SenseCAP Watcher on ESP32-S3
 
-<a href="README.zh_CN.md">简体中文</a> · [Release notes](RELEASE_NOTES.md) · [CI](docs/ci.md) · [Architecture](docs/architecture.md)
+<a href="README.zh_CN.md">简体中文</a> · [Release notes](RELEASE_NOTES.md) · [Architecture](docs/architecture.md) · [CI](docs/ci.md)
 
-**Run a native Blood application on the ESP32-S3 SenseCAP Watcher.**
-The [application](examples/watcher-native/main.blood) boots directly from
-SPI flash on CPU0 without ESP-IDF. Turn the wheel or drag the bar to dim
-the screen, press to restore 50% brightness, or tap the red drop for a
-two-note chime. The [board drivers](https://github.com/esp-blood/esp-bsp)
-and [chip HAL](https://github.com/esp-blood/esp-hal) live in separate repositories.
+The [native Blood demo](examples/watcher-native/main.blood) boots from SPI
+flash on ESP32-S3 CPU0 without ESP-IDF. Turn the wheel or drag the slider
+to change the screen brightness. Press the wheel briefly to restore 50%.
+Tap the red drop to play a two-note chime.
 
-> **v0.1.0-alpha · Private source preview.** [Hardware tests](docs/watcher-validation.md)
-> cover one standard Watcher with an unknown PCB revision. No full-day
-> reliability result or Watcher Plus support is claimed.
+> **v0.1.0-alpha · Source only.** An [operator confirmed these interactions](docs/watcher-validation.md#operator-check-after-the-tool-migration)
+> on one standard Watcher with an unknown PCB revision. Watcher Plus,
+> other PCB revisions and full-day stability remain unverified.
 
 ## Run the demo tests without hardware
 
-On Apple Silicon macOS, use Bash, Git, Xcode Command Line Tools and
-[Blood 0.0.27](https://github.com/esp-blood/esp-hal/blob/main/docs/build.md#prepare-a-clean-cache).
-For a fresh setup, clone the private repositories side by side. The SDK
-revision in [sdk.rev](sdk.rev) selects the [esp-tools](https://github.com/esp-blood/esp-tools)
-revision through its `tools.rev` file.
+Use Bash, Git and Xcode Command Line Tools on Apple Silicon macOS.
+In an empty directory, clone each repository at the alpha tag.
+The demo pins the [chip HAL](https://github.com/esp-blood/esp-hal) in [sdk.rev](sdk.rev)
+and the [board drivers](https://github.com/esp-blood/esp-bsp) in [bsp.rev](bsp.rev).
+The SDK's `tools.rev` selects [esp-tools](https://github.com/esp-blood/esp-tools).
 
 ```bash
 set -eo pipefail
-git clone https://github.com/esp-blood/esp-hal.git
-git clone https://github.com/esp-blood/esp-bsp.git
-git clone https://github.com/esp-blood/esp-tools.git
-git clone https://github.com/esp-blood/demos.git
+git clone --branch v0.1.0-alpha https://github.com/esp-blood/esp-hal.git
+git clone --branch v0.1.0-alpha https://github.com/esp-blood/esp-bsp.git
+git clone --branch v0.1.0-alpha https://github.com/esp-blood/esp-tools.git
+git clone --branch v0.1.0-alpha https://github.com/esp-blood/demos.git
 cd demos
 git -C ../esp-hal switch --detach "$(cat sdk.rev)"
 git -C ../esp-bsp switch --detach "$(cat bsp.rev)"
 git -C ../esp-tools switch --detach "$(cat ../esp-hal/tools.rev)"
 ```
 
-For existing checkouts, use a clean esp-tools tree at the same revision.
-Run the following from the demos root in each shell. If you installed
-Blood outside the SDK cache, set `BLOOD` to its absolute path.
+From the SDK root, install [host Blood 0.0.27](https://github.com/esp-blood/esp-hal/blob/v0.1.0-alpha/docs/build.md#prepare-a-clean-cache).
+If you installed it outside the SDK cache, set `BLOOD` to its absolute
+path. For existing checkouts, use a clean esp-tools tree at the selected
+revision. Run the following from the demos root in each shell.
 
 ```bash
 set -eo pipefail
@@ -51,33 +50,38 @@ esp deps test
 ./tests/watcher-native/run.sh
 ```
 
-The first test checks dependency handling with synthetic Git archives.
-The second runs 24 application scenarios in Blood and compares the
-digest of 102 RGB565 frames with the saved reference.
+The first test checks dependency selection with synthetic Git archives.
+The [application tests](tests/watcher-native/run.sh) run 24 scenarios
+and compare the digest of 102 RGB565 frames with the saved reference.
+Those frames cover the home screen and all brightness levels from 0% to 100%.
 
 ## Build the standalone Watcher image
 
-The [native build](docs/native.md#build) reads the Git commits in
-[sdk.rev](sdk.rev) and [bsp.rev](bsp.rev). Both repositories must contain
-those objects, and the BSP must pin the same SDK. Adjust the exported
-paths above for other locations.
+The [native builder](docs/native.md#build) exports the pinned SDK and BSP
+commits from your local clones. Both commits must be available, and the
+BSP must pin the same SDK. Adjust the exported paths above if needed.
 
-[Install the standalone tools](https://github.com/esp-blood/esp-hal/blob/main/docs/standalone.md#prepare-the-tools).
-If your cache already contains host Blood, continue the manual setup at
-the Espressif LLVM step. The automated installer needs a fresh cache.
-[Set `PANEL_SOURCE`](https://github.com/esp-blood/esp-bsp/blob/main/docs/watcher-panel.md#optional-startup-input-and-host-replay)
-to the absolute path of the pinned Espressif SPD2010 file. It supplies
-initialization data only. Return to the demos root in the same shell.
+1. [Install the standalone tools](https://github.com/esp-blood/esp-hal/blob/v0.1.0-alpha/docs/standalone.md#prepare-the-tools).
+   If the cache already contains host Blood, resume manual setup at
+   Espressif LLVM. The automated installer needs a fresh cache.
+2. [Set `PANEL_SOURCE`](https://github.com/esp-blood/esp-bsp/blob/v0.1.0-alpha/docs/watcher-panel.md#optional-startup-input-and-host-replay)
+   to the absolute path of the pinned Espressif SPD2010 file. The builder
+   extracts initialization data without compiling the vendor C driver.
+3. Return to the demos root in the same shell. Build in an empty directory.
 
 ```bash
 out=$(mktemp -d)
 esp run tools/native --panel-source "$PANEL_SOURCE" "$out"
 ```
 
-The builder produces and verifies `watcher.elf` and `watcher.bin` offline.
-These commands leave the device untouched. **Writing the physical image
-at offset zero replaces the bootloader.** Read [recovery limits](docs/native.md#image-and-recovery)
-first. Never write QEMU images to hardware.
+The builder checks `watcher.elf` and `watcher.bin` together offline and
+prints both SHA-256 digests. These commands never access a device.
+
+**Writing at offset zero replaces the bootloader and disables the old OTA
+path.** The image targets ESP32-S3 silicon v0.2 with 32 MiB flash. Vendor
+recovery is untested. Read the [image and recovery limits](docs/native.md#image-and-recovery)
+and confirm the board, port and write authorization first. Never flash a
+QEMU image.
 
 ## Explore the examples
 
@@ -85,7 +89,7 @@ first. Never write QEMU images to hardware.
 | --- | --- |
 | Try touch, battery hold, brightness and audio | [Interactions](docs/native.md#what-to-try) |
 | Check PSRAM or microphone levels in separate RAM programs | [Diagnostics](docs/native.md#standalone-diagnostics) |
-| Run a two-task CPU0 check | [Runtime and allocator](docs/watcher-runtime.md) |
+| Run two cooperative tasks on CPU0 | [Runtime and allocator](docs/watcher-runtime.md) |
 | Compare Blood and C under ESP-IDF | [Optional builds](docs/build.md) and [historical results](docs/verification.md) |
 
 Only the optional Blood firmware comparison uses the [esp-idf adapter](https://github.com/esp-blood/esp-idf)
@@ -93,6 +97,6 @@ at [idf.rev](idf.rev). Set `ESP_BLOOD_IDF_ROOT` if it lives outside `../esp-idf`
 
 ## License
 
-[Private terms](LICENSE.md) apply. The proposed license for eligible original
-work is `MIT OR Apache-2.0`, pending owner approval. Keep firmware, panel
-data and device logs out of source distributions.
+Original source is available under [MIT OR Apache-2.0](LICENSE.md).
+Keep firmware, panel data and device logs out of source distributions.
+See [third-party notices](THIRD_PARTY.md) and [distribution terms](docs/licensing.md).
