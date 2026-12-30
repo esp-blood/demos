@@ -67,6 +67,45 @@ There was no flash write. At 15:16 UTC a hardware reset produced
 of four consecutive heartbeats after the readback. The reset did not
 remove power. No new endurance or cold-start result is claimed.
 
+## RAM diagnostics after the tool migration
+
+The display image and all three RAM experiments use the separate HAL and
+BSP revisions above. The device remained on USB. Each ELF was rebuilt
+from the pinned checkouts and compared with its earlier digest before
+use. The host packed it as a two-segment RAM image with the physical
+silicon profile and verified the result against the ELF.
+
+On this unit a direct ROM download without flash initialization produced
+PSRAM probe status `-5`. A read-only `flash-id` with esptool 5.7.0,
+`--no-stub --after no-reset`, followed by `load-ram` with
+`--no-stub --before no-reset` in that ROM session allowed the same
+probe to complete. The standalone display firmware starts normally
+from flash. This observation applies to the RAM loading procedure.
+
+The first nine-second capture ended during the last sweep. A fresh
+sixteen-second capture included the terminal record. For each successful
+run the serial handoff left a partial opening marker. The raw capture
+was retained privately. A second file starts at the first whole marker
+and includes every following byte. The [Blood transcript checker](probes.md)
+verified the records in order.
+
+| Test | Result on this unit |
+| --- | --- |
+| PSRAM | Four full 8 MiB passes. Both patterns verified over 2,097,152 words each, totaling 4,194,304 comparisons. |
+| Microphone | Twelve windows of 3,584 bytes each. Spans ranged from 2,900 to 13,778. The sample clearing, ADC shutdown and clock release checks passed. Level variation alone does not establish acoustic response. |
+| Runtime | Two tasks completed 10,000 steps each. The allocator rejected a request when full, then recovered 3,952 contiguous payload bytes. The terminal status was zero. |
+
+The three diagnostic ELF hashes matched the earlier
+[memory, microphone and scheduler record](#memory-microphone-and-scheduler).
+The tool migration did not change their device behavior in these runs.
+The test observed serial output. It did not repeat the earlier operator
+checks for brightness, touch tracking, audible output or power removal.
+
+A final read at 460,800 baud reported a serial framing error. The retry
+at 115,200 baud returned all 29,888 bytes and matched the original read
+and the fresh build. After reset the unit booted from flash again and
+reported three consecutive heartbeats at 50% brightness.
+
 ## On the board
 
 | UTC | Stimulus | Observation |

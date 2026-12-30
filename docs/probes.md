@@ -33,3 +33,9 @@ The serial handoff may leave one to six copies of the opening marker.
 Exit status zero means that the transcript matches the selected protocol.
 It cannot authenticate a capture or establish a hardware revision.
 The final command tests the checker against synthetic records only.
+
+For the tested unit, see the [RAM loading observations](watcher-validation.md#ram-diagnostics-after-the-tool-migration)
+before comparing a ROM download with a flash boot. Preserve the unmodified
+serial capture. Start the protocol file at a complete opening marker and
+keep the remainder intact. If the marker or any later record is missing,
+discard the run and acquire a new capture.
