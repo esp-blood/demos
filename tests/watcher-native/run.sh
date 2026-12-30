@@ -8,3 +8,18 @@ trap 'rm -rf "$work"' EXIT
 cc -std=c11 -Wall -Wextra -Werror -I "$work" "$root/tests/watcher-native/host.c" \
     "$work/libwatcher_native.a" -o "$work/host"
 "$work/host"
+
+# Exercise the actual renderer without the main loop. Stream home followed by
+# levels 0..100 as little-endian RGB565. The reference was captured at 21a74e2.
+mkdir "$work/renderer"
+cp "$root"/tests/watcher-native/graphics/*.blood "$root/examples/watcher-native/ui.blood" "$work/renderer/"
+"$sdk/tools/build-library.sh" host watcher_native "$work/renderer" "$work/ui"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+    -I "$work/ui" "$root/tests/watcher-native/graphics.c" "$work/ui/libwatcher_native.a" -o "$work/graphics"
+"$work/graphics" | python3 -c '
+import hashlib, sys
+digest = hashlib.file_digest(sys.stdin.buffer, "sha256").hexdigest()
+if digest != "a8b47492f2a5e2fe38ca7d95ff6250d78a36a4ebb791ecd76b78889e766e920a":
+    sys.exit("Watcher RGB565 regression: " + digest)
+print("Watcher home, 101 slider levels, 17 power states and marker restoration passed")
+'

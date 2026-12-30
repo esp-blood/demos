@@ -1,0 +1,18 @@
+namespace watcher_native
+
+extern service Panel {
+    fn fill(x: i32, y: i32, width: i32, height: i32, color: i32, polls: i32) -> i32 = "watcher_panel_fill"
+    fn rect(x: i32, y: i32, width: i32, height: i32, color: i32, polls: i32) -> i32 = "watcher_panel_rect"
+}
+
+@export("ui_home")
+pub fn home() -> i32 needs { Panel } { draw_home() }
+
+@export("ui_level")
+pub fn level(percent: i32) -> i32 needs { Panel } { draw_level(percent) }
+
+@export("ui_mark")
+pub fn mark(point: i32, show: i32) -> i32 needs { Panel } { marker(point, show == 1) }
+
+@export("ui_power")
+pub fn power(state: i32) -> i32 needs { Panel } { draw_power(state) }
