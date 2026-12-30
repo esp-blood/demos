@@ -1,0 +1,88 @@
+namespace watcher
+
+extern service Display {
+    fn init() -> i32 = "watcher_display_init"
+    fn width() -> i32 = "watcher_width"
+    fn height() -> i32 = "watcher_height"
+    fn pixel(x: i32, value: i32) -> i32 = "watcher_pixel"
+    fn draw(y: i32) -> i32 = "watcher_draw"
+}
+
+extern service Knob {
+    fn init() -> i32 = "watcher_knob_init"
+    fn read() -> i32 = "watcher_read"
+    fn counts() -> i32 = "watcher_counts"
+}
+
+extern service Platform {
+    fn wait(ms: i32) -> i32 = "watcher_wait"
+    fn report(event: i32, counts: i32, pressed: i32, percent: i32) -> i32 = "watcher_report"
+}
+
+const BOOT: i32 = 0
+const APPLIED: i32 = 1
+const WRITE_FAILED: i32 = 2
+const SKIPPED: i32 = 3
+
+fn valid_dimension(size: i32) -> bool {
+    size >= 1 && size <= 65535
+}
+
+fn color(x: i32, width: i32) -> i32 {
+    if (7 * x / width) % 2 == 0 { 0 } else { 65535 }
+}
+
+fn draw_bars() -> bool needs { Display } {
+    let width = Display.width()
+    let height = Display.height()
+    if !valid_dimension(width) || !valid_dimension(height) { return false }
+    // The adapter keeps one immutable row alive while DMA transfers are pending.
+    for x in 0..width {
+        if Display.pixel(x, color(x, width)) != 0 { return false }
+    }
+    for y in 0..height {
+        if Display.draw(y) != 0 { return false }
+    }
+    true
+}
+
+@derive(Copy)
+struct Controller {
+    percent: i32
+    pressed: bool
+}
+
+fn Controller.press_edge(mut state: Controller, pressed: bool) -> bool {
+    let edge = pressed && !state.pressed
+    state.pressed = pressed
+    edge
+}
+
+fn Controller.apply(mut state: Controller, counts: i32, reset: bool, event: i32) needs { Backlight, Platform } {
+    let next = write(state.percent, counts, reset)
+    if next >= 0 { state.percent = next }
+    let result = if next < 0 { WRITE_FAILED } else { event }
+    let pressed: i32 = if state.pressed { 1 } else { 0 }
+    let _ = Platform.report(result, counts, pressed, state.percent)
+}
+
+@export("watcher_run")
+pub fn run() -> i32 needs { Display, Knob, Platform, Backlight } {
+    if Display.init() != 0 || Knob.init() != 0 || !draw_bars() { return -1 }
+
+    // CodeCraft e9305c7, sensecap-watcher/targets/bsp/src/bsp_display.c
+    // sets 100% on successful initialization. Keep it if the boot write fails.
+    let state = Controller { percent: 100, pressed: false }
+    state.apply(0, true, BOOT)
+    loop {
+        if Platform.wait(40) != 0 { break state.percent }
+        let pressed = Knob.read()
+        if pressed < 0 {
+            let _ = Platform.report(SKIPPED, 0, 0, state.percent)
+            continue
+        }
+        let counts = Knob.counts()
+        let reset = state.press_edge(pressed == 1)
+        if reset || counts != 0 { state.apply(counts, reset, APPLIED) }
+    }
+}

@@ -6,7 +6,7 @@ establish which runtime code or data appears in firmware.
 
 | Input | Use and review |
 | --- | --- |
-| [esp-rs](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/docs/parity.md) | Design and capability reference. Track files and authors individually if a later change imports code. |
+| [esp-rs](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/docs/parity.md) | Design and capability reference. Track files and authors individually if a later change imports code. |
 | [Blood host](https://github.com/anomalyco/blood/releases/tag/v0.0.27) and [experimental compiler](https://github.com/mutatrum/blood/tree/8521d2dbd97fa33a1e9e7880b8ab32edcc11819b) | Inspect MIT terms, embedded runtime, standard library, THIRD-PARTY-NOTICES and Unicode data for the exact build. Retain applicable notices. |
 | [CodeCraft Watcher](https://github.com/Links17/codecraft-ai-hardware/tree/e9305c779f520c05e86f51ff16dcbaf0073dd83d/devices/sensecap-watcher/targets) | External Apache-2.0 BSP and defaults. Preserve file headers, the source LICENSE and applicable NOTICE entries including adapted hardware references. Record modifications. |
 | [ESP-IDF](https://github.com/espressif/esp-idf/tree/v6.0.2) | Review each linked SDK component, submodule, managed component and any vendor binary separately. Use the dependency lock and linker map. |

@@ -1,0 +1,30 @@
+namespace watcher
+
+test "zero width and overlarge dimensions fail before drawing" {
+    assert !valid_dimension(-1)
+    assert !valid_dimension(0)
+    assert valid_dimension(1)
+    assert valid_dimension(65535)
+    assert !valid_dimension(65536)
+}
+
+test "bar edges use integer column boundaries at uneven widths" {
+    assert color(0, 15) == 0
+    assert color(2, 15) == 0
+    assert color(3, 15) == 65535
+    assert color(4, 15) == 65535
+    assert color(5, 15) == 0
+    assert color(12, 15) == 65535
+    assert color(13, 15) == 0
+    assert color(65534, 65535) == 0
+}
+
+test "a press is consumed once until release" {
+    let state = Controller { percent: 23, pressed: false }
+    assert !state.press_edge(false)
+    assert state.press_edge(true)
+    assert !state.press_edge(true)
+    assert !state.press_edge(false)
+    assert state.press_edge(true)
+    assert state.percent == 23
+}

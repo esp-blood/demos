@@ -43,8 +43,8 @@ fi
 if [[ $mode == host ]]; then
     "$build" host watcher "$package" "$lib"
     main=$root/examples/watcher/main
-    cc_flags=(-std=c11 -Wall -Wextra -Werror -I "$main" "$main/control.c" "$root/tests/watcher/host.c")
-    cc "${cc_flags[@]}" -DWATCHER_BASELINE -o "$run/baseline"
+    cc_flags=(-std=c11 -Wall -Wextra -Werror -I "$main" "$root/tests/watcher/host.c")
+    cc "${cc_flags[@]}" -DWATCHER_BASELINE "$main/baseline.c" -o "$run/baseline"
     "$run/baseline"
     cc "${cc_flags[@]}" -I "$lib" "$lib/libwatcher.a" -o "$run/host"
     "$run/host"
@@ -61,7 +61,10 @@ git -C "$CODECRAFT_ROOT" archive "$revision" -- \
     "$target/examples/display_color_bars/sdkconfig.defaults" | tar -xf - -C "$run/reference"
 export CODECRAFT_ROOT="$run/reference" IDF_TARGET=esp32s3
 cp "$root"/examples/watcher/{CMakeLists.txt,sdkconfig.defaults} "$project/"
-cp "$root"/examples/watcher/main/{CMakeLists.txt,idf_component.yml,main.c,control.c,control.h,policy.h} "$project/main/"
+cp "$root"/examples/watcher/main/{CMakeLists.txt,idf_component.yml,main.c,port.h} "$project/main/"
+if [[ $mode == baseline ]]; then
+    cp "$root"/examples/watcher/main/{baseline.c,policy.h} "$project/main/"
+fi
 lock=$root/examples/watcher/dependencies.lock
 cp "$lock" "$project/"
 

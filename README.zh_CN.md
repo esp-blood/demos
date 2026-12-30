@@ -13,7 +13,7 @@
 
 首个 [esp-blood](https://github.com/esp-blood/esp-blood) 示例用
 [Blood](https://github.com/anomalyco/blood) 和 ESP-IDF 驱动控制 **ESP32-S3 SenseCAP Watcher** 的背光。
-转动旋钮调整亮度，按下恢复到 50%。
+转动旋钮调整亮度，按下恢复到 50%。启动顺序、画面、输入循环和出错处理都由 Blood 决定。
 
 > **私有预览版。** 主机测试、纯 C 和 Blood 固件构建均已通过。
 > 设备启动、显示和输入仍待[真机验证](docs/hardware.md)。
@@ -35,31 +35,39 @@ cd demos
 ./tools/watcher.sh host
 ```
 
-预期有 3 项 Blood 测试通过，并出现两次 `Watcher policy passed 82820 direct calls with one callback each`。
-同一套测试分别运行纯 C 实现和链接后的 Blood 库，覆盖亮度上下限、极端编码器计数和写入失败。
+预期有 6 项 Blood 单测通过。[主机测试](tests/watcher/host.c)用同一组模拟硬件事件分别检查
+Blood 应用和 C 对照版，覆盖启动失败、图案绘制、输入中断和写入恢复。每种实现还要完成
+82,820 次亮度调用，每次只写一次背光。
 
-## Watcher 示例如何工作
+## Watcher 的应用循环
 
-FreeRTOS 任务读取旋钮和按键。旋钮每产生一个正向或负向计数，目标亮度随之增减一个百分点。
-按下旋钮会将亮度重置为 50%，即使同一次采样也检测到了转动。
+[应用入口](examples/watcher/blood/app.blood)初始化显示屏和旋钮，画出三条白色竖带，
+请求将亮度设为 50%，随后每轮等待 40 毫秒再读取输入。
 
 ```blood
-@export("watcher_step")
-pub fn step(current: i32, counts: i32, reset: i32) -> i32 needs { Backlight } {
-    let next = requested(current, counts, reset != 0)
-    if Backlight.write(next) == 0 { next } else { -1 }
-}
+    loop {
+        if Platform.wait(40) != 0 { break state.percent }
+        let pressed = Knob.read()
+        if pressed < 0 {
+            let _ = Platform.report(SKIPPED, 0, 0, state.percent)
+            continue
+        }
+        let counts = Knob.counts()
+        let reset = state.press_edge(pressed == 1)
+        if reset || counts != 0 { state.apply(counts, reset, APPLIED) }
+    }
 ```
 
-[Blood 亮度策略](examples/watcher/blood/policy.blood)将请求限制在 0–100%。
-[控制器](examples/watcher/main/control.c)只保留最近一次成功写入的亮度。
-在主机上，[测试程序](tests/watcher/host.c)记录每次写入。
-在设备上，[同一回调](examples/watcher/main/main.c)调用屏幕驱动。
+旋钮每个带符号计数对应一个百分点。[亮度策略](examples/watcher/blood/policy.blood)
+将请求限制在 0–100%。新按下时，复位优先于同次采样中的转动。持续按住不会反复复位。
+读取失败会保留按键状态，写入失败会保留上次成功写入的亮度。
 
-### 为什么示例里有 C
+### C 还负责什么
 
-Blood 负责亮度计算。目前 `app_main`、输入循环、按键边沿判断和板级驱动调用仍在 C 中。
-独立的 C 亮度算法只编入对照版本。[后续计划](docs/architecture.md#language-boundary)将应用循环迁入 Blood。
+[硬件适配层](examples/watcher/main/main.c)从 ESP-IDF 进入 `watcher_run`，处理驱动调用、
+DMA 缓冲区、延时和日志。应用行为全部在 Blood 中实现。
+[独立 C 对照程序](examples/watcher/main/baseline.c)只参与基线构建。
+[链接检查](tools/verify-watcher.sh)会核对两个版本的入口来自哪个目标文件。
 
 ## 构建 ESP32-S3 固件
 
@@ -80,8 +88,8 @@ export CODECRAFT_ROOT=/absolute/path/to/codecraft-ai-hardware
 | 想了解的内容 | 从这里开始 |
 | --- | --- |
 | 镜像大小、任务内存和待验证项 | [构建记录](docs/verification.md) |
-| C 头文件与 Blood 静态库如何接入 | [ESP-IDF 集成](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/esp-idf/blood.cmake) |
-| ESP32-S3 之外的芯片和驱动规划 | [esp-rs 能力映射](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/docs/parity.md) |
+| C 头文件与 Blood 静态库如何接入 | [ESP-IDF 集成](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/esp-idf/blood.cmake) |
+| ESP32-S3 之外的芯片和驱动规划 | [esp-rs 能力映射](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/docs/parity.md) |
 | 复现问题或提出变更 | [贡献指南](CONTRIBUTING.md) |
 
 本项目独立开发，参考了 [esp-rs](https://github.com/esp-rs) 的生态设计。

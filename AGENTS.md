@@ -37,5 +37,5 @@ within the owner's authorization.
 - A device write requires current authorization, board identity, revision, and
   confirmed port. Never infer identity from a serial path. Never erase by default.
   Record only sanitized observations with image and source identity.
-- Notify the owner when the [release criteria](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/docs/roadmap.md) are met.
+- Notify the owner when the [release criteria](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/docs/roadmap.md) are met.
   Hardware evidence alone grants no publication rights. See [private terms](LICENSE.md).

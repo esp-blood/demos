@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-option(WATCHER_BASELINE "Build the equivalent C policy without Blood" OFF)
+option(WATCHER_BASELINE "Build the independent C reference application" OFF)
 
 # CodeCraft e9305c7, SenseCAP Watcher display profile. Keep the original
 # memory settings and board drivers outside the application source tree.

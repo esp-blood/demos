@@ -1,5 +1,12 @@
 Package {
     name: "watcher"
     caps: []
-    ffi: Ffi { symbols: ["watcher_step", "esp_blood_set_brightness"] }
+    ffi: Ffi {
+        symbols: [
+            "watcher_step", "watcher_run", "esp_blood_set_brightness",
+            "watcher_display_init", "watcher_knob_init", "watcher_width", "watcher_height",
+            "watcher_pixel", "watcher_draw", "watcher_wait", "watcher_read",
+            "watcher_counts", "watcher_report",
+        ]
+    }
 }

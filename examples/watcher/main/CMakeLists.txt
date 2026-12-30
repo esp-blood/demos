@@ -2,7 +2,7 @@
 # examples in CodeCraft e9305c7. One expander instance serves both drivers.
 set(bsp "$ENV{CODECRAFT_ROOT}/devices/sensecap-watcher/targets/bsp")
 idf_component_register(
-    SRCS "main.c" "control.c"
+    SRCS "main.c"
          "${bsp}/src/bsp_display.c" "${bsp}/src/bsp_knob.c"
          "${bsp}/src/bsp_io_expander.c"
     PRIV_INCLUDE_DIRS "${bsp}/include"
@@ -11,6 +11,7 @@ idf_component_register(
 )
 
 if(WATCHER_BASELINE)
+    target_sources(${COMPONENT_LIB} PRIVATE "baseline.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE WATCHER_BASELINE=1)
 else()
     include("${CMAKE_CURRENT_LIST_DIR}/../../../esp-idf/blood.cmake")

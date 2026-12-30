@@ -16,8 +16,12 @@ fn requested(current: i32, counts: i32, reset: bool) -> i32 {
     }
 }
 
+fn write(current: i32, counts: i32, reset: bool) -> i32 needs { Backlight } {
+    let next = requested(current, counts, reset)
+    if Backlight.write(next) == 0 { next } else { -1 }
+}
+
 @export("watcher_step")
 pub fn step(current: i32, counts: i32, reset: i32) -> i32 needs { Backlight } {
-    let next = requested(current, counts, reset != 0)
-    if Backlight.write(next) == 0 { next } else { -1 }
+    write(current, counts, reset != 0)
 }

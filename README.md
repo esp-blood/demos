@@ -14,7 +14,7 @@
 The first [esp-blood](https://github.com/esp-blood/esp-blood) demo uses
 [Blood](https://github.com/anomalyco/blood) to control the backlight on the
 **ESP32-S3 SenseCAP Watcher**. Turn the wheel to adjust brightness. Press it to
-return to 50%. The example pairs a Blood policy with ESP-IDF device drivers.
+return to 50%. Blood controls startup, rendering, the input loop, and recovery.
 
 > **Private preview.** Host tests and both firmware builds pass.
 > Boot, display, and input behavior still need [hardware verification](docs/hardware.md).
@@ -37,36 +37,44 @@ From the repository root, run the host suite.
 ./tools/watcher.sh host
 ```
 
-Expect three Blood tests and two runs of `Watcher policy passed 82820 direct calls with one callback each`.
-The same harness checks the C implementation and the linked Blood library.
-It covers both brightness limits, extreme encoder counts, and failed writes.
+Expect six passing Blood tests. The [host harness](tests/watcher/host.c)
+replays identical events against the Blood application and the C reference.
+It checks startup failures, rendering, missed reads, and write recovery.
+Each implementation also handles 82,820 direct policy calls with one write each.
 
-## How the Watcher example works
+## The Watcher application loop
 
-A FreeRTOS task samples the wheel and button. Turning the wheel requests
-one percentage point per signed encoder count. A press resets brightness
-to 50%, even if the wheel moves in the same sample.
+The [Blood entry point](examples/watcher/blood/app.blood) initializes the
+display and wheel, draws three white bars, requests 50% brightness, then
+waits 40 ms before each sample.
 
 ```blood
-@export("watcher_step")
-pub fn step(current: i32, counts: i32, reset: i32) -> i32 needs { Backlight } {
-    let next = requested(current, counts, reset != 0)
-    if Backlight.write(next) == 0 { next } else { -1 }
-}
+    loop {
+        if Platform.wait(40) != 0 { break state.percent }
+        let pressed = Knob.read()
+        if pressed < 0 {
+            let _ = Platform.report(SKIPPED, 0, 0, state.percent)
+            continue
+        }
+        let counts = Knob.counts()
+        let reset = state.press_edge(pressed == 1)
+        if reset || counts != 0 { state.apply(counts, reset, APPLIED) }
+    }
 ```
 
-The [Blood policy](examples/watcher/blood/policy.blood) limits the request to
-0–100%. The [controller](examples/watcher/main/control.c) remembers the last
-successful level. On the host, the [test harness](tests/watcher/host.c)
-records each write. On the board, the [same callback](examples/watcher/main/main.c)
-calls the display driver.
+Each signed count requests one percentage point. The [brightness policy](examples/watcher/blood/policy.blood)
+clamps the result to 0–100%. A new press wins over simultaneous motion.
+Holding the button cannot trigger another reset. A failed read preserves the
+button state. A failed write preserves the last successful brightness.
 
-### Why the demo includes C
+### What C still does
 
-Blood decides the brightness. C currently owns `app_main`, the input loop,
-button edges, and the call into the board driver. The separate C arithmetic
-implementation appears only in the baseline build. Moving the application
-loop into Blood is a [planned step](docs/architecture.md#language-boundary).
+The [hardware port](examples/watcher/main/main.c) enters `watcher_run` from
+ESP-IDF and supplies driver calls, DMA storage, delays, and logging.
+Blood owns all application decisions. Only the baseline build includes
+the [independent C application](examples/watcher/main/baseline.c).
+The [link check](tools/verify-watcher.sh) identifies the object that defines
+each build's entry point.
 
 ## Build ESP32-S3 firmware
 
@@ -88,8 +96,8 @@ verifies the firmware image against its ELF. These commands leave the device unt
 | What to inspect | Where to start |
 | --- | --- |
 | Image sizes, task memory, and remaining tests | [Build evidence](docs/verification.md) |
-| Generated C header and static library | [ESP-IDF integration](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/esp-idf/blood.cmake) |
-| Chip and driver coverage beyond ESP32-S3 | [esp-rs capability map](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/docs/parity.md) |
+| Generated C header and static library | [ESP-IDF integration](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/esp-idf/blood.cmake) |
+| Chip and driver coverage beyond ESP32-S3 | [esp-rs capability map](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/docs/parity.md) |
 | Reproduce a defect or propose a change | [Contribution guide](CONTRIBUTING.md) |
 
 This independent project takes inspiration from [esp-rs](https://github.com/esp-rs).

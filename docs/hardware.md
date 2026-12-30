@@ -38,5 +38,11 @@ hashes, revision, power source, stimulus, expected behavior, actual behavior,
 result, and recovery. Mark missing checks as unperformed. Document the private
 location of sanitized traces. Never infer a physical pass from a build.
 
+Measure stack headroom on the main task and other live tasks, including
+during panel transfers. The [build record](verification.md) reports static
+thread-local storage. It cannot predict free stack during the Blood loop.
+Log the minimum free heap and check for a downward trend under repeated
+input and recoverable bus failures.
+
 The [release criteria](https://github.com/esp-blood/esp-blood/blob/main/docs/roadmap.md) also require long-running tests, timing,
 task isolation, stack and heap measurements, and a redistribution review.

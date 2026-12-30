@@ -19,20 +19,42 @@ for mode in baseline blood; do
     run=$tmp/$mode
     board=reference/devices/sensecap-watcher/targets/examples/display_color_bars
     project=$run/examples/watcher
-    mkdir -p "$run/build" "$run/$board" "$project"
-    cp "$1/build"/watcher.{elf,bin} "$run/build/"
+    mkdir -p "$run/build/esp-idf/main" "$run/$board" "$project"
+    cp "$1/build"/watcher.{elf,bin,map} "$run/build/"
+    cp "$1/build/esp-idf/main/libmain.a" "$run/build/esp-idf/main/"
     cp "$1/$board/sdkconfig.defaults" "$run/$board/"
     cp "$1/examples/watcher"/{sdkconfig,sdkconfig.defaults,dependencies.lock} "$project/"
 
     "$verify" "$mode" "$run" > "$tmp/result"
     grep -F "Verified $mode firmware" "$tmp/result"
     if [[ $mode == baseline ]]; then
-        reject blood "Blood entry is missing"
+        reject blood "watcher_run did not come from libwatcher.a"
     else
-        reject baseline "baseline unexpectedly links Blood"
+        reject baseline "watcher_run did not come from baseline.c"
     fi
     shift
 done
+
+elf=$run/build/watcher.elf
+mv "$elf" "$tmp/linked.elf"
+xtensa-esp-elf-objcopy --strip-symbol=watcher_run "$tmp/linked.elf" "$elf"
+reject blood "watcher_run is missing from ELF"
+mv "$tmp/linked.elf" "$elf"
+
+# A good ELF alone cannot rule out a dead-stripped comparison object.
+archive=build/esp-idf/main/libmain.a
+mv "$run/$archive" "$tmp/port.a"
+cp "$tmp/baseline/$archive" "$run/$archive"
+reject blood "C comparison in Blood component"
+mv "$tmp/port.a" "$run/$archive"
+
+map=$run/build/watcher.map
+mv "$map" "$tmp/map"
+grep -v '^watcher_run[[:space:]]' "$tmp/map" > "$map"
+reject blood "watcher_run did not come from libwatcher.a"
+sed 's/0x[[:xdigit:]]*[[:space:]]*watcher_run$/0x00000000 watcher_run/' "$tmp/map" > "$map"
+reject blood "watcher_run address differs from ELF"
+mv "$tmp/map" "$map"
 
 cp "$project/dependencies.lock" "$tmp/lock"
 echo "# drift" >> "$project/dependencies.lock"

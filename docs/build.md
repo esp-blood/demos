@@ -8,9 +8,9 @@ object listed in [sdk.rev](../sdk.rev). A shallow checkout can lack that object.
 
 Follow the [SDK setup](https://github.com/esp-blood/esp-blood/blob/main/docs/build.md#prepare-a-clean-cache)
 to install Blood 0.0.27 and a host C compiler. Run `./tools/watcher.sh host`
-from this repository. A successful run includes three Blood tests, button
-and error checks, and 82,820 policy calls per implementation. No ESP-IDF
-installation or board is required.
+from this repository. A successful run includes six Blood tests, scripted
+startup, display, input, and recovery checks, and 82,820 policy calls per
+implementation. No ESP-IDF installation or board is required.
 
 ## Firmware
 
@@ -37,8 +37,10 @@ to a previous SDK. A different compiler revision can require a separate cache.
 Each build prints a workspace. The generated ELF, application, bootloader,
 partition table, and `flasher_args.json` belong to one run. The driver checks
 the hardware defaults, stack budgets, dependency lock, target, linked
-symbols, and image integrity. It also compares the embedded ELF digest to
-the actual ELF. A failed build supplies no usable image.
+symbols, and image integrity. The linker map and `libmain.a` identify the
+implementation of `watcher_run`. Keep both with the matching ELF. The driver
+compares the embedded ELF digest to the actual ELF. A failed build supplies
+no usable image.
 
 ## Recheck a pair
 
@@ -52,7 +54,9 @@ source "$HOME/Library/Caches/esp-blood-dev/idf/env.sh"
 
 Set `BASELINE_RUN` and `BLOOD_RUN` before running these commands. The verifier
 refreshes the two text reports in its workspace. The negative tests use
-disposable copies. They cover swapped build modes, lock drift, missing stack
-settings, a damaged image, and a valid image paired with the wrong ELF.
+disposable copies. They cover swapped build modes, a missing entry, a stray C
+reference object,
+missing or inconsistent map records, lock drift, missing stack settings, a
+damaged image, and a valid image paired with the wrong ELF.
 No command above opens a serial port. Follow the [hardware procedure](hardware.md)
 for any board operation.

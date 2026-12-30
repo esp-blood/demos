@@ -5,40 +5,44 @@ The first integration unit is a local feedback loop on SenseCAP Watcher.
 Turning the wheel changes the backlight. Pressing it restores a known level.
 The test needs no network, account, camera, or vendor cloud service.
 
-## The first build
+## Execution model
 
 ```mermaid
 flowchart TD
-    A["Watcher app_main · ESP-IDF / FreeRTOS"] --> B["One task samples encoder and button"]
-    B --> C["C controller detects a press edge"]
-    C --> D["Blood watcher_step · signed 32-bit inputs"]
-    D --> E["Backlight service · esp_blood_set_brightness"]
-    E --> F["C BSP · display and shared I/O expander"]
-    F --> G["Return status to Blood"]
-    G --> H["C commits the last successful level"]
-    H --> B
+    A["ESP-IDF app_main"] --> B["Blood watcher_run"]
+    B --> C["Initialize display and wheel, render bars"]
+    C --> D["Request 50% brightness"]
+    D --> E["Wait 40 ms and sample"]
+    E -->|read failed| E
+    E -->|valid| F["Update the press edge"]
+    F -->|idle| E
+    F -->|reset or motion| G["Clamp and write the level"]
+    G -->|success| H["Commit the new level"]
+    H --> E
+    G -->|failure| E
 ```
 
-The application starts the display and encoder from the same task. It draws
-three white bands from one immutable DMA row. The initial reset requests 50%.
-One signed raw encoder count requests one percentage point. Absolute wheel
-direction and counts per detent require measurement on the actual unit.
-Polling can miss a short press. The controller detects edges without a debounce guarantee.
+One FreeRTOS task enters the [Blood application](../examples/watcher/blood/app.blood).
+Blood requests panel and encoder initialization in sequence. It computes
+each pixel in a seven-band row and submits that row for every scanline.
+The [port](../examples/watcher/main/main.c) retains the DMA buffer and
+rejects writes to it after the first submission. A failed initialization or
+draw returns −1 to the entry point and stops startup.
 
-[Blood](../examples/watcher/blood/policy.blood) clamps inputs before adding
-them, so a malformed count cannot overflow a signed 32-bit sum. Reset wins over
-motion. Each call writes exactly once. An I/O failure returns −1. The
-[controller](../examples/watcher/main/control.c) keeps the prior level and
-tracks the button edge separately. A valid zero turns the backlight off.
-The host checks the trap record separately. Test target traps and recovery
-on a real board before relying on them.
+The controller starts with the BSP's successful initialization level of 100%.
+It requests 50% once. For subsequent samples, it consumes a new press even
+if the write fails. Only a successful write updates the stored percentage.
+[Brightness arithmetic](../examples/watcher/blood/policy.blood) clamps
+both operands before addition. Zero is a valid level. Reset has priority
+over motion. One signed raw count corresponds to one percentage point.
+A missed read preserves both fields. Polling can miss a short press and
+does not guarantee debounce. Direction and counts per detent need measurement.
 
-C owns the ESP-IDF handles, task, clock, and callback. Blood owns the policy.
-The compiler emits a static library and header in one operation.
-[The CMake adapter](https://github.com/esp-blood/esp-blood/blob/27f21a80fb534d83f58b50a0ecbb6b1a64a0c418/esp-idf/blood.cmake) binds the pair.
-The C baseline uses the same controller, board configuration, and rendering,
-with a separate arithmetic implementation. This isolates the cost of the
-language boundary. [Verification](verification.md) tracks which steps ran.
+The [host harness](../tests/watcher/host.c) supplies scripted services and
+stops the loop through the clock service. On a normal device run the loop
+continues indefinitely. The host checks the runtime trap status independently
+of numeric results. Trap and recovery behavior on Xtensa remain untested.
+See [verification](verification.md) for the measured scope.
 
 ## Source boundaries
 
@@ -65,15 +69,20 @@ is empty, while the [application loop](https://github.com/esp-rs/esp-idf/blob/ad
 is Rust. The independent [esp-hal path](https://github.com/esp-rs/esp-hal)
 uses a bare-metal runtime without ESP-IDF.
 
-In this demo, the [C entry point](../examples/watcher/main/main.c) initializes
-the display and wheel, draws the pattern, samples inputs, and schedules the
-loop. The [controller](../examples/watcher/main/control.c) owns the last
-successful level and press edges. Blood calculates the requested level and
-calls the backlight service. The [C comparison](../examples/watcher/main/policy.h)
-is compiled only with `WATCHER_BASELINE`.
+The [service contract](../examples/watcher/main/port.h) uses signed 32-bit
+values. Blood chooses sequencing, rendering, polling, button edges, state
+transitions, and which events to report. The C port owns the task entry,
+BSP handles, active-low decoding, raw input sample, DMA row, and log sink.
+The [CMake adapter](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/esp-idf/blood.cmake)
+links the Blood static library with its generated header.
 
-The proposed migration moves press edges and committed state into Blood
-first. Then move the event loop and rendering decisions once the SDK exposes
-clock, input, and display services. Keep the same host vectors and observe
-the same hardware behavior. A stable vendor ABI may remain behind the services.
-The C control stays available for independent comparison.
+The [C reference](../examples/watcher/main/baseline.c) implements the same
+contract independently. Both builds share the hardware port. The build
+driver stages the reference sources only in baseline mode. The linker map
+must attribute `watcher_run` to the selected implementation. The host also
+tests the exported `watcher_step` directly. The target linker may discard
+that unused export.
+
+The experimental native GPIO driver is a separate SDK test. Watcher uses
+an I²C expander for its button. Direct writes to ESP32-S3 GPIO registers
+cannot replace that protocol. Keep the board peripherals under BSP control.
