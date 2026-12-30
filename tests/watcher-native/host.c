@@ -19,12 +19,13 @@ static const struct { int phase, button, level; } samples[] = {
     {0, 0, 50},
 };
 enum { COUNT = sizeof samples / sizeof samples[0] };
-enum fault { NONE, BUS, INIT, FRAME, PWM, REDRAW };
+enum scenario { NONE, BUS, INIT, FRAME, PWM, REDRAW, TOUCH_OFFLINE, TOUCH };
 static struct {
-    enum fault fault;
+    enum scenario scenario;
     int sample, level, commands, terminal, captures;
     int fields[2], used, edges, recoveries;
-    uint32_t time, next_command;
+    int touch_init, touch_reads, touch_reports;
+    uint32_t time, next_command, next_touch;
 } state;
 static int pixels[412][412];
 
@@ -52,7 +53,7 @@ int32_t esp32s3_timer_capture(int32_t polls)
 }
 
 uint32_t esp32s3_timer_low(void) { return state.time; }
-int32_t watcher_bus_init(void) { return state.fault == BUS ? -8 : 0; }
+int32_t watcher_bus_init(void) { return state.scenario == BUS ? -8 : 0; }
 int32_t watcher_wheel_init(void) { return 0; }
 int32_t watcher_backlight_init(void) { return 0; }
 
@@ -71,12 +72,62 @@ uint32_t esp_blood_load32(uint32_t address)
 
 int32_t watcher_button(int32_t polls)
 {
-    assert(polls > 0 && state.fault != BUS);
-    return state.sample < 0 ? 0 : samples[state.sample].button;
+    assert(polls > 0 && state.scenario != BUS);
+    return state.sample < 0 || state.scenario == TOUCH ? 0 : samples[state.sample].button;
+}
+
+int32_t watcher_touch_init(int32_t polls)
+{
+    ++state.touch_init;
+    assert(state.touch_init == 1 && state.level == 50 && polls > 0);
+    state.next_touch = state.time + 50000;
+    return state.scenario == TOUCH_OFFLINE ? -8 : 0;
+}
+
+static int32_t touch(int x, int y)
+{
+    return 1 + (y << 9) + x;
+}
+
+int32_t watcher_touch_read(int32_t polls)
+{
+    assert(state.touch_init && state.scenario != TOUCH_OFFLINE && polls > 0);
+    assert((int32_t)(state.time - state.next_touch) >= 0);
+    ++state.touch_reads;
+    if (state.touch_reads == 1) {
+        state.next_touch = state.time + 100000;
+        return touch(343, 320); // Wakeup sample must not set brightness.
+    }
+    state.next_touch = state.time + 3000;
+    if (state.scenario != TOUCH) return 0;
+
+    // Samples are 35,000 ticks apart. Check the previous frame before
+    // providing the next touch. The marker expires after 100,000 ticks.
+    switch (state.touch_reads) {
+    case 2: assert(state.level == 50); return touch(205, 96);
+    case 3:
+        assert(pixels[96][205] == 0x07ff && pixels[88][205] == 0x07ff);
+        assert(pixels[96][197] == 0x07ff && pixels[88][197] != 0x07ff);
+        break;
+    case 5: assert(pixels[96][205] == 0x07ff); break;
+    case 6: assert(pixels[96][205] == 0xf92a); return -8;
+    case 7: assert(state.level == 50); return touch(68, 320);
+    case 9: check_level(5); return touch(343, 320);
+    case 11: check_level(100); return touch(122, 320);
+    case 13: check_level(20); return touch(205, 320);
+    case 15: check_level(50); return touch(411, 411);
+    case 16: assert(pixels[411][411] == 0x07ff); break;
+    }
+    return 0;
 }
 
 int32_t watcher_wheel_read(void)
 {
+    if (state.scenario == TOUCH) {
+        ++state.sample;
+        assert(state.sample < COUNT);
+        return 0;
+    }
     if (state.sample >= 0) assert(state.level == samples[state.sample].level);
     if (state.sample == 2) check_level(51);
     if (state.sample == 6) check_level(49);
@@ -113,7 +164,7 @@ int32_t watcher_panel_init_step(int32_t index, int32_t polls)
     assert(polls > 0 && index == state.commands);
     ++state.commands;
     assert((int32_t)(state.time - state.next_command) >= 0);
-    if (state.fault == INIT && index == 2) return -8;
+    if (state.scenario == INIT && index == 2) return -8;
     int ms = index == 0 ? 20 : index == 405 ? 120 : 0;
     state.next_command = state.time + ms * 1000;
     return ms;
@@ -125,7 +176,7 @@ int32_t watcher_panel_fill(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c
     assert(w > 0 && h > 0 && w <= 32 && h <= 32 && w * h <= 32);
     assert(x >= 0 && y >= 0 && x <= 412 - w && y <= 412 - h);
     assert(color >= 0 && color <= UINT16_MAX);
-    if (state.fault == FRAME || (state.fault == REDRAW && state.level != 0)) return -8;
+    if (state.scenario == FRAME || (state.scenario == REDRAW && state.level != 0)) return -8;
     for (int j = y; j < y + h; ++j)
         for (int i = x; i < x + w; ++i)
             pixels[j][i] = color;
@@ -141,7 +192,7 @@ int32_t watcher_backlight_set(int32_t level)
         assert(level == 50 && pixels[96][205] == 0xf92a && pixels[176][80] == 0xffff);
         assert(pixels[280][160] == 0xf800 && pixels[280][200] == 0x07e0 && pixels[280][240] == 0x001f);
         check_level(level);
-    } else if (state.fault == PWM) return -8;
+    } else if (state.scenario == PWM) return -8;
     state.level = level;
     return 0;
 }
@@ -172,16 +223,20 @@ int32_t esp_println_end(int32_t polls)
         assert(value == (state.recoveries ? 0 : -8));
         ++state.recoveries;
     }
+    if (id == 42) {
+        assert(value == (state.touch_reports ? 0 : -8));
+        ++state.touch_reports;
+    }
     if (id == 99) state.terminal = value;
     return 0;
 }
 
-static void run(enum fault fault, int result, int terminal, int level)
+static void run(enum scenario scenario, int result, int terminal, int level)
 {
     memset(&state, 0, sizeof state);
     memset(pixels, -1, sizeof pixels);
     state.sample = -1;
-    state.fault = fault;
+    state.scenario = scenario;
     int status = blood_main();
     assert(status == result && !blood_last_trap_code());
     assert(state.terminal == terminal && state.level == level);
@@ -198,5 +253,10 @@ int main(void)
     run(NONE, -1, -20, 50);
     assert(state.sample == COUNT - 1 && state.edges == 4 && state.recoveries == 2);
     check_level(50);
-    puts("Watcher native host passed: panel, wheel, debounce, I2C recovery, timer wrap and faults");
+    run(TOUCH_OFFLINE, -1, -20, 50);
+    assert(state.touch_init == 1 && !state.touch_reads && state.edges == 4);
+    run(TOUCH, -1, -20, 50);
+    assert(state.touch_reads >= 18 && state.touch_reports == 2 && pixels[411][411] == 0);
+    check_level(50);
+    puts("Watcher native host passed: panel, touch, wheel, debounce, I2C recovery, timer wrap and faults");
 }

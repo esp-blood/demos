@@ -3,6 +3,8 @@ namespace watcher_native
 extern service Board {
     fn reg(addr: i32, index: i32, polls: i32) -> i32 = "esp32s3_i2c0_read_reg"
     fn load(address: u32) -> u32 = "esp_blood_load32"
+    fn touch_init(polls: i32) -> i32 = "watcher_touch_init"
+    fn touch(polls: i32) -> i32 = "watcher_touch_read"
     fn bus() -> i32 = "watcher_bus_init"
     fn button(polls: i32) -> i32 = "watcher_button"
     fn wheel() -> i32 = "watcher_wheel_init"
@@ -96,16 +98,31 @@ priv fn duty() -> i32 needs { Board } {
 }
 
 priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock, Console } {
+    // Seeed 8e37f7cc bsp_touch_indev_init. The LCD is already powered.
+    // Wake first, then give the controller time to start before polling.
+    let enabled = checked(40, Board.touch_init(65535))
+    if enabled {
+        if !wait_ms(50) { return -40 }
+        report(41, Board.touch(65535))
+        if !wait_ms(100) { return -41 }
+    }
     let previous = Board.phase()
     let actual: i32 = 50
     let target: i32 = 50
     let pressed = false
     let candidate: i32 = 0
     let stable: i32 = 0
+    // Keep checked arithmetic inside the scalar ranges known to the bare
+    // compiler. The masks below preserve all valid counter values.
     let missed: i32 = 0
     if Clock.capture(65535) != 0 { return -20 }
     let last_button = Clock.ticks()
     let last_update = last_button
+    let last_poll = last_button
+    let last_seen = last_button
+    let cursor: i32 = 0
+    let last_point: i32 = 0
+    let touch_error: i32 = 0
     let heartbeat = last_button
     let rendered = actual
     let faulty = false
@@ -122,6 +139,46 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
                 target = std.num.clamp((target & 127) + step, 0, 100)
             } else {
                 missed = std.num.clamp((missed & 16383) + 1, 0, 10000)
+            }
+        }
+
+        // One point per poll. A failed touch sample cannot change brightness.
+        // A short marker lifetime keeps taps visible between reports.
+        if enabled && since(now, last_poll) >= 3000u32 {
+            last_poll = now
+            let point = Board.touch(65535)
+            let error = if point < 0 { point } else { 0 }
+            if error != touch_error {
+                report(42, error)
+                touch_error = error
+            }
+            if point > 0 && point <= 210844 {
+                let bits = (point - 1) & 0x3ffff
+                let x = bits & 511
+                let y = bits >> 9
+                if x <= 411 && y <= 411 {
+                    last_seen = now
+                    if point != last_point {
+                        report(43, x)
+                        report(44, y)
+                        last_point = point
+                    }
+                    let slider = y >= 296 && y <= 350 && x >= 68 && x <= 343
+                    let next = if slider { 0 } else { point }
+                    if cursor != next {
+                        if cursor != 0 && marker(cursor, false) != 0 { break -45 }
+                        if next != 0 && marker(next, true) != 0 { break -46 }
+                        cursor = next
+                    }
+                    if slider {
+                        target = std.num.clamp(((x - 68) * 100 + 138) / 275, 5, 100)
+                    }
+                }
+            } else if last_point != 0 && since(now, last_seen) >= 100000u32 {
+                if cursor != 0 && marker(cursor, false) != 0 { break -45 }
+                cursor = 0
+                last_point = 0
+                report(45, 0)
             }
         }
 
@@ -183,7 +240,7 @@ priv fn interact(latch: i32, direction: i32) -> i32 needs { Board, Panel, Clock,
 @c_fn("blood_main", signal_safe: true)
 pub fn boot() -> i32 needs { Board, Panel, Clock, Console } {
     // ROM handoff can consume the first few transmitted bytes.
-    for _ in 0..6 { report(0, 5201) }
+    for _ in 0..6 { report(0, 5202) }
     if !checked(1, Clock.start(80)) { return -1 }
     if !checked(2, Board.bus()) { return -2 }
     let button = Board.button(65535)

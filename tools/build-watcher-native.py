@@ -33,7 +33,8 @@ def check_link(elf):
     symbols = subprocess.check_output(["xtensa-esp-elf-nm", "-g", elf], text=True)
     names = {line.split()[-1] for line in symbols.splitlines() if line.strip()}
     required = {"_start", "blood_main", "watcher_panel_init_step", "watcher_wheel_read",
-                "watcher_button", "watcher_backlight_set", "esp32s3_qspi_send"}
+                "watcher_button", "watcher_backlight_set", "esp32s3_qspi_send",
+                "watcher_touch_init", "watcher_touch_read", "esp32s3_i2c_read_raw"}
     if required - names:
         raise ValueError(f"missing native entries {sorted(required - names)}")
     if names & {"app_main", "call_start_cpu0", "xPortStartScheduler", "watcher_run"}:

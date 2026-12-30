@@ -22,6 +22,8 @@ Package {
             "watcher_panel_fill",
             "watcher_panel_init_count",
             "watcher_panel_init_step",
+            "watcher_touch_init",
+            "watcher_touch_read",
             "watcher_wheel_init",
             "watcher_wheel_read",
             "watcher_wheel_step",
