@@ -10,7 +10,15 @@ The test needs no network, account, camera, or vendor cloud service.
 The [native demo](native.md) links esp-rt, esp-println, the Watcher BSP and
 the ESP32-S3 HAL. The ROM loads two internal RAM segments and transfers control
 to `_start`. It calls `blood_main` once. One polling loop owns both I²C buses,
-SPI3, GPIO, LEDC and the timer. No scheduler or C application is linked.
+SPI3, GPIO, LEDC, the timer, ADC sampling, I2S playback and PSRAM checks.
+The application draws solid rectangles directly to the panel, then updates
+the changed regions. No full framebuffer is allocated. The [chime](../examples/watcher-native/chime.blood)
+serializes audio and input polling. The [linker checks](../examples/watcher-native/scratch.ld)
+separate its DMA buffer and descriptor from application data and the stack.
+The [memory check](../examples/watcher-native/memory.blood) owns one word in
+each mapped page. Keep this reservation separate from future allocators.
+The Flash image links no scheduler, microphone input or C application.
+The [CPU0 check](watcher-runtime.md) runs independently.
 
 ## ESP-IDF comparison model
 
@@ -80,7 +88,7 @@ The [service contract](../examples/watcher/main/port.h) uses signed 32-bit
 values. Blood chooses sequencing, rendering, polling, button edges, state
 transitions, and which events to report. The C port owns the task entry,
 BSP handles, active-low decoding, raw input sample, DMA row, and log sink.
-The [CMake adapter](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/esp-idf/blood.cmake)
+The [CMake adapter](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/esp-idf/blood.cmake)
 links the Blood static library with its generated header.
 
 The [C reference](../examples/watcher/main/baseline.c) implements the same

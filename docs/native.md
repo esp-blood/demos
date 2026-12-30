@@ -4,11 +4,13 @@ The [native application](../examples/watcher-native/main.blood) runs on
 ESP32-S3 CPU0. ROM loads esp-rt directly from SPI flash. Blood owns the
 UI, inputs, BSP and peripheral drivers. Xtensa assembly supplies startup,
 vectors and memory access. There is no IDF second stage, partition lookup,
-FreeRTOS task, C application, PSRAM allocation or network service.
+FreeRTOS task, C application or network service. The current build maps
+8 MiB of octal PSRAM for CPU0 on the tested profile. See the
+[current results and limits](watcher-validation.md).
 
 ## Build
 
-Use the [standalone tool setup](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/docs/standalone.md#prepare-the-tools)
+Use the [standalone tool setup](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/standalone.md#prepare-the-tools)
 on Apple Silicon macOS, including Python 3.12, standalone esptool 5.7.0,
 Espressif Clang 20.1.1, Xtensa GCC 15.2.0 and the experimental Blood
 0.0.25 compiler. Host tests use Blood 0.0.27 and a C compiler. Ensure the
@@ -35,10 +37,22 @@ and requires an empty destination. It checks entry points and native
 drivers and rejects a mismatched image. The last two commands above use
 the SDK checkout and standalone esptool for inspection. None opens a port.
 
+The [host tests](../tests/watcher-native/run.sh) include 24 application
+scenarios. They also stream 102 RGB565 frames from the real renderer
+into a digest check. The comparison covers the home artwork followed by
+all brightness values, before overlaying the power icon. The reference
+comes from [21a74e2](https://github.com/esp-blood/demos/commit/21a74e2c387b9dd0803c703dd3aa6841a478af39).
+Review any intentional pixel changes before replacing that digest.
+
 ## What to try
 
 - On stable USB power, wait for the [red drop, white BLOOD lettering and
-  three bars](../examples/watcher-native/ui.blood). Initial brightness is 50%.
+  three bars](../examples/watcher-native/ui.blood) and battery icon. The
+  startup cue plays once. Initial brightness is 50%.
+- Tap the drop at X 162–249, Y 60–149. Lift and pause before tapping
+  again. An initial contact here triggers a 500 Hz then 1 kHz cue.
+  Sliding in from outside the drop leaves the speaker quiet. Playback
+  blocks input polling for the duration of the cue and codec setup.
 - Turn the wheel in both directions. The loop counts one percentage point
   per valid quadrature edge and clamps to 0–100%. A press restores 50%
   after three matching samples. Zero may darken the display completely.
@@ -46,19 +60,44 @@ the SDK checkout and standalone esptool for inspection. None opens a port.
   the first active contact on the tile grid. It clears after inactivity.
   Drag the lower bar within X 68–343 and Y 296–350 to request 5–100%.
   Touch setup failure leaves the wheel available.
+- Hold the wheel until the white battery dot changes, then release.
+  The threshold is 1,000,000 timer ticks, about four seconds in this
+  Flash run. The press also resets brightness. With a white dot, try
+  disconnecting USB. Expect a grey minus on battery. A second long press
+  can turn the device off. Reapply USB for automatic startup.
 - Record display and control behavior, including simultaneous inputs and
   missed transitions. Recheck after EN reset and full power removal.
   Disconnecting USB while the battery is supplying power is a continuity
   test. Never count it as a cold start.
 
-The [BSP](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/docs/watcher.md)
+The [BSP](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher.md)
 uses I2C0 for PCA9535, GPIO41/42 for quadrature, LEDC1 for GPIO8, SPI3
-for RGB565 and separate I2C1 for SPD2010 touch. The firmware only changes
-the LCD power bit on the expander. It does not latch battery power.
+for RGB565 and separate I2C1 for SPD2010 touch. The application preserves
+the system hold at startup. It reads charger flags, briefly enables the
+battery divider and switches the amplifier for playback. The plug, amber
+bolt and green check reflect USB and charger signals. A question mark
+indicates an ambiguous state. No percentage or voltage is inferred.
+
+## Standalone diagnostics
+
+Build both RAM probes offline with the same tools and panel input.
+
+```bash
+out=$(mktemp -d)
+python3 tests/watcher-native/check-probes.py --panel-source "$PANEL_SOURCE" "$out"
+```
+
+The [PSRAM probe](../examples/watcher-psram/main.blood) overwrites the whole
+mapped range. The [microphone probe](../examples/watcher-mic/main.blood)
+captures short blocks, reports levels and checks buffer clearing. Neither
+runs as part of the Flash image. Only use RAM probes on an authorized
+test unit with no data to preserve. Reset after testing.
+See also the [runtime check](watcher-runtime.md), [saved probe checks](probes.md)
+and [UART soak](soak.md).
 
 ## Image and recovery
 
-This [physical profile](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/docs/watcher-flash.md)
+This [physical profile](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher-flash.md)
 targets one standard Watcher with ESP32-S3 silicon v0.2, a 40 MHz crystal
 and 32 MiB flash. PCB revision is unknown. The header requests DIO at
 40 MHz. Check model, wiring, flash, security state, authorization and
@@ -73,6 +112,9 @@ to a vendor stack requires a compatible bootloader, partition table and
 application set. Vendor restoration was not tested.
 
 ## Bench record
+
+See the [newer power, memory, graphics and audio tests](watcher-validation.md)
+for the current build. The observations below apply to earlier images.
 
 On 2026-12-30 UTC one standard USB-powered Watcher was tested with the
 standalone toolchain above. Both builds were loaded into RAM first and
@@ -110,8 +152,13 @@ Codes 40–42 report touch setup, wake and status changes, 43–44 give X and
 Y, and 45 indicates marker expiry. Code 99 marks a stopped loop or failed
 display startup. A missing event alone cannot establish a hardware failure.
 
-This is a single-device functional check. Electrical timing, absolute
-touch accuracy, multitouch, detent calibration, stuck-bus recovery, battery
-operation, a 24-hour run and repeated cold starts remain unqualified.
-Neither the control builds nor Wi-Fi, audio, camera and storage were
-exercised on hardware. See the [release criteria](https://github.com/esp-blood/esp-blood/blob/main/docs/roadmap.md).
+The current application adds startup marker 5301, heartbeat sequence
+34, power flags 35, page check 36, raw ADC 37, stack guard 38 and bus
+recovery 39. Code 46 reports chime status and 47 reports a hold change.
+Codes 50 and 51 show the detected memory size and mapped address. See the
+[heartbeat rules](soak.md#interpret-the-result) for required values.
+
+The two historical builds covered one device. They did not qualify
+electrical timing, absolute touch accuracy, multitouch, detent calibration,
+stuck-bus recovery, battery operation or audio. Wi-Fi, camera and storage
+remain outside this demo.

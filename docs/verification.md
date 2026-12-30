@@ -1,11 +1,31 @@
 # SenseCAP Watcher verification
 
-**ESP-IDF comparison builds only.** See the [native bench record](native.md#bench-record)
-for hardware results. This is a historical host and image record
-from 2026-12-30. The board revision is unknown. Follow the
+**ESP-IDF comparison builds only.** See the [native bench record](watcher-validation.md)
+for hardware results. The board revision is unknown. Follow the
 [hardware procedure](hardware.md) before qualifying this demo.
 
-## Source identity
+## Control rebuild for the native Watcher tests
+
+On 2026-12-30 UTC the [native test revision](https://github.com/esp-blood/demos/commit/f217f0c7c91e8fa35e00d805b30bbd948f0f10a2)
+and [SDK 02b4f2a](https://github.com/esp-blood/esp-blood/commit/02b4f2a59220a134e028561462a388cb69b817db)
+were cloned locally into clean checkouts. The unchanged comparison code
+used the toolchain, hardware reference and IDF lock in the historical
+record below. Six host tests passed. Each implementation completed 82,820
+policy calls. The image verifier accepted both builds and rejected ten
+invalid variants. Both bootloaders had valid ESP32-S3 checksums and
+hashes. The partition tables were byte-identical.
+
+| Control | Bytes | Application SHA-256 |
+| --- | ---: | --- |
+| C | 259,616 | `d3689f0faa9da30b4678717dd8ec87614ff18bf59591f3210ea6a33d9ece0822` |
+| Blood | 264,576 | `2d81c6b7a4a2c4a34a67d6be501970920047cffc827c8029aaca15e789c1354f` |
+
+The Blood control still produced the libgcc stack note warning described
+below. Neither comparison image was installed. The native image uses a
+different workload and boot path. These sizes alone cannot quantify a
+language cost for the new features.
+
+## Historical source identity
 
 | Input | Verified value |
 | --- | --- |

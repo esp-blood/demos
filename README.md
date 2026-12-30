@@ -13,10 +13,16 @@
 
 The [native Watcher demo](docs/native.md) boots from SPI flash without
 ESP-IDF. Tap the display to place a cyan marker, drag the brightness bar
-or turn the wheel. Press the wheel to restore 50% brightness. The
+or turn the wheel. A short press restores 50% brightness. Tap the red
+drop for two notes. Hold the wheel for about four seconds to toggle battery
+power retention. A white dot inside the battery means it is on. Clearing
+the dot while running on battery can shut down the device.
+
+The image checks 128 pages of octal PSRAM at each heartbeat. The
+microphone is available only in a separate RAM diagnostic. The
 [Blood application](examples/watcher-native/main.blood) runs on CPU0.
 
-> **Private preview.** See [hardware observations](docs/native.md#bench-record)
+> **Private preview.** See [hardware observations](docs/watcher-validation.md)
 > for one unit with an unknown PCB revision. The existing ESP-IDF builds
 > remain available for comparison.
 
@@ -39,7 +45,7 @@ From the repository root, run the host suite.
 ./tools/watcher.sh host
 ```
 
-The native harness exercises eight application scenarios. The IDF comparison
+The native harness exercises 24 application scenarios. The IDF comparison
 suite starts with six Blood tests. The [host harness](tests/watcher/host.c)
 replays identical events against the Blood application and the C reference.
 It checks startup failures, rendering, missed reads, and write recovery.
@@ -112,8 +118,8 @@ verifies the firmware image against its ELF. These commands leave the device unt
 | What to inspect | Where to start |
 | --- | --- |
 | Image sizes, task memory, and remaining tests | [Build evidence](docs/verification.md) |
-| Generated C header and static library | [ESP-IDF integration](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/esp-idf/blood.cmake) |
-| Chip and driver coverage beyond ESP32-S3 | [esp-rs capability map](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/docs/parity.md) |
+| Generated C header and static library | [ESP-IDF integration](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/esp-idf/blood.cmake) |
+| Chip and driver coverage beyond ESP32-S3 | [esp-rs capability map](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/parity.md) |
 | Reproduce a defect or propose a change | [Contribution guide](CONTRIBUTING.md) |
 
 This independent project takes inspiration from [esp-rs](https://github.com/esp-rs).

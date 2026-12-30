@@ -6,7 +6,7 @@ establish which runtime code or data appears in firmware.
 
 | Input | Use and review |
 | --- | --- |
-| [esp-rs](https://github.com/esp-blood/esp-blood/blob/ece3566ea3cb1b68927d1d1f44149b4060d59ff8/docs/parity.md) | Design and capability reference. Track files and authors individually if a later change imports code. |
+| [esp-rs](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/parity.md) | Design and capability reference. Track files and authors individually if a later change imports code. |
 | [Blood host](https://github.com/anomalyco/blood/releases/tag/v0.0.27) and [experimental compiler](https://github.com/mutatrum/blood/tree/8521d2dbd97fa33a1e9e7880b8ab32edcc11819b) | Inspect MIT terms, embedded runtime, standard library, THIRD-PARTY-NOTICES and Unicode data for the exact build. Retain applicable notices. |
 | [CodeCraft Watcher](https://github.com/Links17/codecraft-ai-hardware/tree/e9305c779f520c05e86f51ff16dcbaf0073dd83d/devices/sensecap-watcher/targets) | External Apache-2.0 BSP and defaults. Preserve file headers, the source LICENSE and applicable NOTICE entries including adapted hardware references. Record modifications. |
 | [ESP-IDF](https://github.com/espressif/esp-idf/tree/v6.0.2) | Review each linked SDK component, submodule, managed component and any vendor binary separately. Use the dependency lock and linker map. |
@@ -26,6 +26,21 @@ Check runtime objects and all remaining dependencies before distribution.
 The [native build](native.md) stages a table from the exact Espressif panel
 source. Review the embedded data, credits and changes before redistribution.
 The repository excludes vendor source, generated tables and firmware images.
+Follow the [SDK image inspection](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/licensing.md#inspect-the-panel-data-in-a-native-image)
+for each ELF and BIN. A standalone link still embeds the 2,856-byte panel
+stream. Include the Espressif attribution and change notice in any
+approved distribution. Review the artwork and compiler runtime separately.
+
+## Private review on 2026-12-30
+
+A local scan through [SDK 02b4f2a](https://github.com/esp-blood/esp-blood/commit/02b4f2a59220a134e028561462a388cb69b817db)
+and [demos f217f0c](https://github.com/esp-blood/demos/commit/f217f0c7c91e8fa35e00d805b30bbd948f0f10a2)
+checked 322 and 105 reachable file blobs respectively. It found no matches
+for the selected private path, device port, key header, access-token or
+build-artifact patterns. The only binary blob in each history was the
+shared README artwork. This limited screen leaves metadata, complete
+history review, asset rights, compiler notices and contributor permissions
+open. The packed panel data is present in both [verified files](watcher-validation.md#reproduce-the-image).
 
 ## Before a public license change
 

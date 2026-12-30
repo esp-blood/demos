@@ -1,0 +1,132 @@
+# Native Watcher hardware record
+
+**Private preview, 2026-12-30 UTC.** One standard SenseCAP Watcher
+with unknown PCB revision. The unit identified as ESP32-S3 QFN56 v0.2,
+40 MHz crystal, 32 MiB flash and embedded AP_3v3 octal memory.
+This record covers the direct ROM boot profile on that unit. Other
+revisions and the Watcher Plus remain unverified.
+
+## Reproduce the image
+
+Use [demo f217f0c](https://github.com/esp-blood/demos/commit/f217f0c7c91e8fa35e00d805b30bbd948f0f10a2)
+with its [SDK pin](https://github.com/esp-blood/esp-blood/commit/02b4f2a59220a134e028561462a388cb69b817db)
+and the [standalone build instructions](native.md#build).
+The tested host was Apple Silicon macOS with Python 3.12.11, Blood 0.0.27
+on the host, the experimental 0.0.25 target compiler, Espressif LLVM 20.1.1,
+Xtensa GCC 15.2.0 and esptool 5.7.0. A fresh clone of each repository in a
+clean environment using a compiler cache without IDF reproduced both files
+byte for byte. ROM loads internal RAM directly. The link includes no IDF,
+FreeRTOS, C application or microphone entry. The physical Flash header
+requests DIO at 40 MHz.
+
+| Input or artifact | SHA-256 |
+| --- | --- |
+| SPD2010 1.0.2 data source | `96abc66d799b4afc195e375ac3b75b957a24fc16c5e15948c0d1f0c77bdf9536` |
+| 408 packed records, 2,856 bytes, one copy per file | `dd5a045bba28dd8ab74ac55b347c68053f0895b0bbe29e3a6362b04b9daa6f47` |
+| Native Watcher ELF | `50221462610b8832012342685e48f842397429bb29a140a4aba490189864aff6` |
+| Watcher BIN, 29,888 bytes | `48e3b3fa608f47c37d2befa66ce0da3e958c5556148f14d8a7add0eff8d97775` |
+
+The linker reports 25,816 bytes of text, 3,996 data and 4 BSS. Budget
+the [internal DMA region and 16 KiB stack](../examples/watcher-native/scratch.ld)
+separately. The image bypasses the partition table and replaces the previous
+bootloader. See [recovery limits](native.md#image-and-recovery) before use.
+
+## On the board
+
+| UTC | Stimulus | Observation |
+| --- | --- | --- |
+| 13:11:31 | ROM loaded the native ELF in RAM | 8,388,608 bytes mapped at `0x3c000000`. Panel, chime, touch, memory samples and guard passed. |
+| 13:11:46–13:11:57 | Wrote the verified image at offset zero, then reset | Sectors covering `0x0000–0x7fff` were erased. Image readback matched. The guard range `0x8000–0x10fff` retained its digest. ROM booted the image. All 408 initialization steps completed, PWM read back 8,192 at 50%, and playback returned zero. |
+| 13:12:08–13:12:15 | Tapped the red drop | Touch coordinates and five successful replay events were recorded. The operator confirmed the two-note cue and display after the first short version had been inaudible. |
+| 13:12:26–13:12:32 | Held the wheel with USB attached | One power-hold event four seconds after the press. The operator saw the white indicator and released the wheel. |
+| 13:17:19–13:17:46 | Unplugged USB, ran on battery, requested shutdown with the wheel, then reconnected USB | The operator initially reported difficulty shutting down, then confirmed normal operation. USB was absent for 27.25 s. No UART observation was available while unplugged. |
+| 13:17:47–13:18:04 | Passive monitoring after reconnect | Display initialization, chime and touch completed. The initial expander latch and direction both returned to `0xff` from `0xeb` and `0xe9` on the prior reset. Heartbeat sequence restarted at 0, brightness was 50% and four memory and stack checks passed. |
+
+Count **one observed cold start** for this image. The passive monitor joined
+during panel setup. The evidence combines the operator's report, the USB
+transition, the fresh expander snapshot and a new sequence. The disconnect
+duration includes battery operation. Precise rail timing and the first
+shutdown attempt remain unmeasured. EN resets, ROM loads and
+[earlier images](native.md#bench-record) do not add to this count.
+
+The [power driver](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/watcher.md#battery-and-system-power)
+reported 13 on USB in the Flash test and an ADC sample of 3,134.
+An earlier RAM check reported 11. These are consistent with USB plus
+DONE and USB plus CHRG respectively. The high bit is a raw input.
+A separate divider check at 13:00:01–02 returned medians of 1,943,
+3,053 and 1,943 with the gate off, on and off at attenuation code 3.
+The earlier low attenuation setting saturated. A held SDA with SCL high
+cleared after one clock pulse and a STOP in that bench check.
+Neither cell voltage nor remaining capacity has been calibrated.
+
+## Memory, microphone and scheduler
+
+The [RAM diagnostics](native.md#standalone-diagnostics) are independent
+images. Each row identifies an actual board run. The saved UART records
+passed the [offline transcript checks](probes.md).
+
+| Probe and UTC | Result | ELF SHA-256 |
+| --- | --- | --- |
+| PSRAM, 13:02:42–53 | Two complementary address-dependent patterns over 2,097,152 words each, 4,194,304 comparisons, no mismatch | `fa6c37d87221e573fd6227f13b2d12f31232245c44ca132f12e6466644b03d46` |
+| ES7243E, 13:02:17–18 | All 12 DMA windows returned 3,584 bytes each. Peak-to-peak spans 2,279–2,579, sample storage cleared, shutdown register 255 | `2dac9dd7b5c189c6623e83308cb7050e456b8813f20e07f1f8f0c95c1a392c6b` |
+| CPU0, 13:18:17–18 | Two cooperative tasks completed 10,000 steps each, exhausted the arena and recovered all 3,952 payload bytes. QEMU also passed. | `0f20dd66cf7e33a57c007c30a77fac898b196d83ea1cd13bbe1fca8d33989bba` |
+
+A separate bench experiment at 13:10:02–03 held a 1 kHz output constant
+and alternated amplifier power. The right microphone channel correlation
+ranged from 5 to 52 with the amplifier off and 595 to 718 with it on.
+The left reference stayed between 372 and 393. These values support a
+response to the stimulus. They provide no calibrated sound level or
+fidelity measurement. Only aggregate values and peripheral status were
+retained. The normal application keeps microphone capture out of the link.
+
+The [cue](../examples/watcher-native/chime.blood) plays six blocks of
+1,020 stereo frames at 16 kHz with a silent lead-in, two notes and
+24 dB of digital attenuation. Playback occupies approximately 383 ms
+of samples plus setup and transfer gaps. The shared loop can miss short
+inputs during playback. The [runtime check](watcher-runtime.md) uses
+one stack and a synthetic tick. It leaves preemption, independent stacks,
+TLS isolation and real-time peripheral contention unverified.
+
+## Display benchmark
+
+Two instrumented RAM images drew the same home artwork and 50% slider
+three times each. Both used TIMG1 timer 1 at divider 80. The measurement
+bracketed each drawing call and excluded the power icon and serial output.
+
+| Operation | Earlier tile draws, ticks | Batched rectangles, ticks | Median ratio |
+| --- | --- | --- | ---: |
+| Home | 608104, 608104, 608104 | 15464, 15463, 15463 | 39.33× |
+| 50% slider | 4357, 4357, 4357 | 958, 959, 959 | 4.54× |
+
+The runs took place at 11:46:23–26 and 12:57:39. The [renderer](../examples/watcher-native/ui.blood)
+coalesces adjacent tiles. SPI3 sends repeated RGB565 words from the FIFO.
+Home draw calls fell from 5,356 to 102 as pixel writes rose from 169,744
+to 186,480 with an initial clear. The [host regression](../tests/watcher-native/graphics.c)
+checks the earlier RGB565 pixel digest for the home screen and all 101
+brightness levels. It also exercises 17 power states, marker restoration
+and failed draws. The speed ratios apply to these drawing calls only.
+Display refresh rate, end-to-end touch latency and frame tearing remain
+unmeasured.
+
+## Release decision
+
+Keep both repositories private. A [continuous UART run](soak.md) started
+at 13:19:23 UTC after the independent CPU0 test and a return to Flash.
+A short rehearsal passed. The full run needs its own completed record.
+Each heartbeat verifies one word in each of 128 pages and a sentinel in
+the lower 8 KiB of the stack. A successful run alone cannot establish
+the exact high-water mark or exclude gradual memory loss elsewhere.
+
+Fresh [comparison builds](verification.md#control-rebuild-for-the-native-watcher-tests)
+were verified offline and kept off the board. Host and emulated checks
+covered the HAL, register definitions, fault paths, Watcher BSP with and
+without the panel, and the runtime. The capture tools also rejected
+synthetic gaps, restarts and truncated records. The live run uses a
+private read-only monitor with the same offline validation rules.
+
+The [release criteria](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/roadmap.md#private-release-criteria)
+still require a known hardware revision, 100 verified cold starts,
+24-hour stability, task and peripheral stress, live stack margins,
+a matched physical C comparison and recovery evidence. Finish
+[attribution and contributor review](licensing.md) and obtain explicit
+owner approval before any public release.

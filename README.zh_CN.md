@@ -12,10 +12,14 @@
 </p>
 
 [原生 Watcher 示例](docs/native.md)从 SPI Flash 独立启动，无需 ESP-IDF。
-点按屏幕可显示青色十字，拖动底部亮度条或转动滚轮可调光，按下滚轮恢复到 50%。
+点按屏幕可显示青色十字，拖动底部亮度条或转动滚轮可调光，短按滚轮恢复到 50%。
+点红色水滴播放两音提示。长按滚轮约 4 秒切换电池供电保持，电池图标内出现白点
+表示已开启。仅靠电池供电时，关闭保持会使设备关机。
+
+每次心跳都检查八线 PSRAM 的 128 个页面。麦克风仅用于单独的 RAM 诊断程序。
 [Blood 应用](examples/watcher-native/main.blood)运行在 CPU0 上。
 
-> **私有预览版。** [真机记录](docs/native.md#bench-record)来自一台 PCB 版本未知的设备。
+> **私有预览版。** [真机记录](docs/watcher-validation.md)来自一台 PCB 版本未知的设备。
 > 原有 ESP-IDF 版本保留作对照。
 
 ## 无需开发板，先在主机上运行测试
@@ -36,7 +40,7 @@ cd demos
 ./tools/watcher.sh host
 ```
 
-原生测试覆盖 8 组应用场景。对照版先运行 6 项 Blood 单测。[主机测试](tests/watcher/host.c)用同一组模拟硬件事件分别检查
+原生测试覆盖 24 组应用场景。对照版先运行 6 项 Blood 单测。[主机测试](tests/watcher/host.c)用同一组模拟硬件事件分别检查
 Blood 应用和 C 对照版，覆盖启动失败、图案绘制、输入中断和写入恢复。每种实现还要完成
 82,820 次亮度调用，每次只写一次背光。
 
@@ -101,8 +105,8 @@ export CODECRAFT_ROOT=/absolute/path/to/codecraft-ai-hardware
 | 想了解的内容 | 从这里开始 |
 | --- | --- |
 | 镜像大小、任务内存和待验证项 | [构建记录](docs/verification.md) |
-| C 头文件与 Blood 静态库如何接入 | [ESP-IDF 集成](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/esp-idf/blood.cmake) |
-| ESP32-S3 之外的芯片和驱动规划 | [esp-rs 能力映射](https://github.com/esp-blood/esp-blood/blob/224de9d0ea8d40f94377ecde4f1a1dd9c214fd8f/docs/parity.md) |
+| C 头文件与 Blood 静态库如何接入 | [ESP-IDF 集成](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/esp-idf/blood.cmake) |
+| ESP32-S3 之外的芯片和驱动规划 | [esp-rs 能力映射](https://github.com/esp-blood/esp-blood/blob/02b4f2a59220a134e028561462a388cb69b817db/docs/parity.md) |
 | 复现问题或提出变更 | [贡献指南](CONTRIBUTING.md) |
 
 本项目独立开发，参考了 [esp-rs](https://github.com/esp-rs) 的生态设计。
